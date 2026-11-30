@@ -1,6 +1,6 @@
 (() => {
   const SKELETON =
-    '<header class="band top"><div class="wrap"><div class="hrow"><div><h1>My audiobook shelf</h1><p>Principles and character over tricks and tactics.</p></div><div class="stats" id="stats"></div></div><nav class="tabs"><button class="tab" data-view="pyramid">Pyramid</button><button class="tab" data-view="shelf">Shelf</button><button class="tab" data-view="next">Up next</button><button class="tab" data-view="test">Test me</button><button class="add" id="add">+ Add book</button></nav></div></header><main class="band"><div class="wrap" id="main"></div></main><footer class="band foot"><div class="wrap"><span id="sv">Loading…</span><button class="btn" id="copy">Copy backup</button><details><summary>Restore from a backup</summary><textarea class="inp" id="imp" placeholder="Paste backup data here"></textarea><button class="btn" id="load">Load backup</button></details></div></footer><div id="dlg"></div><div class="toast" id="toast" hidden></div>';
+    '<header class="band top"><div class="wrap"><div class="hrow"><div><h1>My audiobook shelf</h1><p>Principles and character over tricks and tactics.</p></div><div class="stats" id="stats"></div></div><nav class="tabs"><button class="tab" data-view="pyramid">Pyramid</button><button class="tab" data-view="shelf">Shelf</button><button class="tab" data-view="next">Up next</button><button class="tab" data-view="test">Test me</button><button class="add" id="add">+ Add book</button></nav></div></header><main class="band"><div class="wrap" id="main"></div></main><footer class="band foot"><div class="wrap"><span id="sv">Loading…</span><button class="btn sync" id="sync">Sync</button><button class="btn" id="copy">Copy backup</button><details><summary>Restore from a backup</summary><textarea class="inp" id="imp" placeholder="Paste backup data here"></textarea><button class="btn" id="load">Load backup</button></details></div></footer><div id="dlg"></div><div id="syncdlg"></div><div class="toast" id="toast" hidden></div>';
   const STORE_KEY = "shelf-state";
   const $ = (s) => document.querySelector(s);
   const esc = (s) =>
@@ -566,14 +566,33 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     renderMain();
   }
 
-  // Saving: everything is stored in this browser's localStorage
+  // Saving: everything is stored in this browser's localStorage (also the offline cache for sync.js)
   function changed() {
     S.savedAt = Date.now();
+    store();
+    window.ShelfSync?.changed();
+  }
+  function store() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(S));
       sv("Saved in this browser");
     } catch (e) {
       sv("Could not save in this browser");
+    }
+  }
+  function loadBackup(txt) {
+    try {
+      const n = JSON.parse(txt);
+      if (!Array.isArray(n.books)) throw 0;
+      bk();
+      S = n;
+      migrate();
+      qz = null;
+      changed();
+      renderMain();
+      toast("Backup loaded", true);
+    } catch (x) {
+      toast("That backup could not be read");
     }
   }
   function sv(t) {
@@ -896,18 +915,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
           toast("Select and copy the text below");
         });
     } else if (el.id === "load") {
-      try {
-        const n = JSON.parse($("#imp").value);
-        if (!Array.isArray(n.books)) throw 0;
-        bk();
-        S = n;
-        migrate();
-        changed();
-        renderMain();
-        toast("Backup loaded", true);
-      } catch (x) {
-        toast("That backup could not be read");
-      }
+      loadBackup($("#imp").value);
     }
   });
 
@@ -1012,4 +1020,22 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
   }
   setView(v0);
   sv("Saved in this browser");
+
+  // Cloud sync (sync.js): it reads the shelf, and swaps in the merged shelf from other devices.
+  window.ShelfSync?.start({
+    get: () => S,
+    load: loadBackup,
+    replace(n) {
+      S = n;
+      migrate();
+      if (qz && !qz.done && !byId(qz.id)) qz = null;
+      if (openId && !byId(openId)) {
+        openId = null;
+        $("#dlg").innerHTML = "";
+      }
+      store();
+      if (openId) return; // don't redraw under an open book panel; the next change will
+      if (!(qz && !qz.done)) renderMain();
+    },
+  });
 })();
