@@ -1,6 +1,6 @@
 (() => {
   const SKELETON =
-    '<header class="band top"><div class="wrap"><div class="hrow"><div><h1>My audiobook shelf</h1><p>Principles and character over tricks and tactics.</p></div><div class="stats" id="stats"></div></div><nav class="tabs"><button class="tab" data-view="pyramid">Pyramid</button><button class="tab" data-view="shelf">Shelf</button><button class="tab" data-view="next">Up next</button><button class="add" id="add">+ Add book</button></nav></div></header><main class="band"><div class="wrap" id="main"></div></main><footer class="band foot"><div class="wrap"><span id="sv">Loading…</span><button class="btn" id="copy">Copy backup</button><details><summary>Restore from a backup</summary><textarea class="inp" id="imp" placeholder="Paste backup data here"></textarea><button class="btn" id="load">Load backup</button></details></div></footer><div id="dlg"></div><div class="toast" id="toast" hidden></div>';
+    '<header class="band top"><div class="wrap"><div class="hrow"><div><h1>My audiobook shelf</h1><p>Principles and character over tricks and tactics.</p></div><div class="stats" id="stats"></div></div><nav class="tabs"><button class="tab" data-view="pyramid">Pyramid</button><button class="tab" data-view="shelf">Shelf</button><button class="tab" data-view="next">Up next</button><button class="tab" data-view="test">Test me</button><button class="add" id="add">+ Add book</button></nav></div></header><main class="band"><div class="wrap" id="main"></div></main><footer class="band foot"><div class="wrap"><span id="sv">Loading…</span><button class="btn" id="copy">Copy backup</button><details><summary>Restore from a backup</summary><textarea class="inp" id="imp" placeholder="Paste backup data here"></textarea><button class="btn" id="load">Load backup</button></details></div></footer><div id="dlg"></div><div class="toast" id="toast" hidden></div>';
   const STORE_KEY = "shelf-state";
   const $ = (s) => document.querySelector(s);
   const esc = (s) =>
@@ -228,6 +228,263 @@
 <section class="sec"><h2>Ideas for later</h2><div class="later">${lt.map((b) => `<article>${mini(b)}<div><h3>${esc(b.title)}</h3><p class="mut">${esc(b.author)}</p></div><button class="btn" data-open="${b.id}">Details</button><button class="btn pri" data-queue="${b.id}">Queue</button></article>`).join("") || '<p class="mut">Nothing saved for later.</p>'}</div></section>`;
   }
 
+  // ---- Test me: self-graded quiz, re-listen verdict and spaced reviews ----
+  // Questions come from core.js (window.BOOK_CORE, keyed by book id). It is read fresh on
+  // every load, so new questions show up even when the shelf itself comes from localStorage.
+  // Books without a core entry get a free-recall quiz built from their key ideas.
+  // Results live in S.quiz[bookId] = { step, due, history: [{ at, score, verdict, weak }] }.
+  const CORE = () => window.BOOK_CORE || {};
+  const DAY = 864e5;
+  // GUESS: review gaps (1 week, 1 month, 3 months, 6 months) from the plan; tune freely.
+  const REVIEW_DAYS = [7, 30, 91, 182];
+  const GRADES = [
+    [0, "Missed"],
+    [1, "Partly"],
+    [2, "Nailed"],
+  ];
+  const VERDICT = {
+    part: {
+      name: "Part of you",
+      cls: "v-part",
+      say: "These ideas have stuck. No need to re-listen; just come back for the next check.",
+    },
+    refresh: {
+      name: "Refresh",
+      cls: "v-refresh",
+      say: "The core is there but some ideas are fading. Re-read the weak ideas below instead of the whole book.",
+    },
+    relisten: {
+      name: "Re-listen",
+      cls: "v-relisten",
+      say: "Too much has faded to patch with a summary. A full re-listen is worth it.",
+    },
+  };
+  let qz = null; // the quiz in progress: { id, items, i, shown, grades, list, done }
+
+  const quizzable = (b) =>
+    b.status === "read" ||
+    b.status === "listening" ||
+    b.listens.length > 0 ||
+    !!S.quiz?.[b.id];
+  const qrec = (id) => {
+    S.quiz = S.quiz || {};
+    return (S.quiz[id] = S.quiz[id] || { step: -1, due: 0, history: [] });
+  };
+  const lastRes = (id) => {
+    const h = S.quiz?.[id]?.history;
+    return h && h.length ? h[h.length - 1] : null;
+  };
+  const monthsSince = (m) => {
+    if (!m) return null;
+    const [y, mo] = m.split("-").map(Number),
+      d = new Date();
+    return (d.getFullYear() - y) * 12 + d.getMonth() + 1 - mo;
+  };
+  const fmtD = (t) =>
+    new Date(t).toLocaleDateString("en", { day: "numeric", month: "short" });
+  const relD = (t) => {
+    const n = Math.round((t - Date.now()) / DAY);
+    return n === 0
+      ? "today"
+      : n > 0
+        ? `in ${n} day${n > 1 ? "s" : ""}`
+        : `${-n} day${n < -1 ? "s" : ""} overdue`;
+  };
+
+  // Turns a book into quiz items. type "list" means one free-recall screen of all key ideas.
+  function quizFor(b) {
+    const c = CORE()[b.id];
+    if (c && Array.isArray(c.questions) && c.questions.length) {
+      const ideas = c.ideas || [];
+      return {
+        list: false,
+        conf: c.confidence || "",
+        gaps: c.gaps || [],
+        items: c.questions.map((x, k) => ({
+          id: x.id || b.id + "-q" + k,
+          type: x.type || "recall",
+          q: x.q,
+          a: x.answer || x.a || "",
+          idea:
+            typeof x.idea === "number"
+              ? ideas[x.idea]?.idea || null
+              : x.idea || null,
+          guess: !!x.guess,
+        })),
+      };
+    }
+    return {
+      list: true,
+      conf: "",
+      gaps: [],
+      items: b.ideas.map((t, k) => ({
+        id: b.id + "-i" + k,
+        type: "recall",
+        q: "",
+        a: t,
+        idea: t,
+      })),
+    };
+  }
+
+  // GUESS: thresholds. Score is 0-100 (Nailed = full, Partly = half).
+  // Time since the last listen shifts the call: a middling score long after listening means
+  // the book has mostly faded (re-listen); a high score right after listening may just be
+  // fresh memory, so it is flagged and the next check stays soon.
+  function verdictFor(score, months) {
+    if (score >= 80) return "part";
+    if (score < 50) return "relisten";
+    if (score < 65 && months != null && months >= 18) return "relisten";
+    return "refresh";
+  }
+
+  function startQuiz(id) {
+    const b = byId(id);
+    if (!b) return;
+    const f = quizFor(b);
+    if (!f.items.length)
+      return toast("This book has no key ideas yet. Add some in its details first.");
+    // Ideas missed last time come first, so weak spots get tested while you are fresh.
+    const weak = new Set(lastRes(id)?.weak || []);
+    const items = f.list
+      ? f.items
+      : f.items
+          .map((x, k) => [weak.has(x.idea) ? 0 : 1, k, x])
+          .sort((p, q) => p[0] - q[0] || p[1] - q[1])
+          .map((p) => p[2]);
+    qz = { id, items, i: 0, shown: false, grades: {}, list: f.list, conf: f.conf, gaps: f.gaps, done: null };
+    view === "test" ? renderMain() : setView("test");
+    window.scrollTo({ top: 0 });
+    focusQuiz();
+  }
+  function focusQuiz() {
+    const el = $("#main [data-autofocus]");
+    if (el) el.focus({ preventScroll: true });
+  }
+
+  function finishQuiz() {
+    const b = byId(qz.id),
+      vals = qz.items.map((x) => qz.grades[x.id] ?? 0),
+      score = Math.round((vals.reduce((s, v) => s + v, 0) / (2 * vals.length)) * 100),
+      months = monthsSince(b.lastRead),
+      v = verdictFor(score, months);
+    // Weak ideas: any idea with a question you missed or only partly got
+    const weak = [
+      ...new Set(
+        qz.items
+          .filter((x) => (qz.grades[x.id] ?? 0) < 2 && x.idea)
+          .map((x) => x.idea),
+      ),
+    ];
+    bk();
+    const r = qrec(b.id),
+      now = Date.now();
+    // Spaced review: "Part of you" moves one step out (1w, 1m, 3m, 6m), "Refresh" starts over
+    // at 1 week, "Re-listen" re-tests in a month (after the re-listen). GUESS on the last one.
+    if (v === "part") r.step = Math.min(r.step + 1, REVIEW_DAYS.length - 1);
+    else r.step = -1;
+    r.due = now + (v === "part" ? REVIEW_DAYS[r.step] : v === "refresh" ? 7 : 30) * DAY;
+    r.history.push({ at: now, score, verdict: v, weak });
+    let queued = false;
+    if (v === "relisten" && b.status === "read") {
+      queueBook(b);
+      queued = true;
+    }
+    changed();
+    qz.done = { score, v, weak, months, queued, due: r.due };
+    renderMain();
+    window.scrollTo({ top: 0 });
+    if (queued) toast(`Added ${b.title} to Up next`, true);
+  }
+
+  function vQuiz() {
+    const b = byId(qz.id);
+    if (!b) {
+      qz = null;
+      return vTest();
+    }
+    const head = `<div class="qzh">${mini(b)}<div><p class="mut">Testing yourself on</p><h2>${esc(b.title)}</h2></div><button class="btn" data-quit>Stop</button></div>`;
+    if (qz.done) return head + vResult(b);
+    if (qz.list) {
+      const all = qz.items.every((x) => x.id in qz.grades);
+      return `${head}<div class="qcard"><span class="qtype">Free recall</span><p class="qq">From memory, say or write the ${qz.items.length} key ideas of this book. Then reveal them and grade yourself on each.</p><textarea class="inp qa" rows="5" placeholder="Your answer (optional, not saved)" aria-label="Your answer" ${qz.shown ? "" : "data-autofocus"}>${esc(qz.typed || "")}</textarea>${
+        qz.shown
+          ? `<ol class="qlist">${qz.items.map((x) => `<li><p>${esc(x.a)}</p>${gradeBtns(x)}</li>`).join("")}</ol><div class="row"><button class="btn pri" data-qfinish ${all ? "" : "disabled"}>See my verdict</button></div>`
+          : `<div class="row"><button class="btn pri" data-reveal>Reveal the key ideas</button></div>`
+      }<p class="mut small">This book has no question set yet, so this is a quick check built from its key ideas.</p></div>`;
+    }
+    const x = qz.items[qz.i],
+      n = qz.items.length;
+    return `${head}<div class="qprog" role="progressbar" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${qz.i}" aria-label="Question ${qz.i + 1} of ${n}"><span style="width:${(qz.i / n) * 100}%"></span></div><div class="qcard"><span class="qtype">${esc(x.type)} · ${qz.i + 1} of ${n}</span>${x.guess ? '<span class="guess" title="This question may not match the book exactly">unsure</span>' : ""}<p class="qq">${esc(x.q)}</p>${
+      qz.shown
+        ? `${qz.typed ? `<div class="qmine"><b>Your answer</b><p>${esc(qz.typed)}</p></div>` : ""}<div class="qans"><b>Model answer</b><p>${esc(x.a)}</p>${x.idea ? `<p class="mut small">Idea: ${esc(x.idea)}</p>` : ""}</div><p class="mut small">How close were you?</p>${gradeBtns(x, true)}`
+        : `<textarea class="inp qa" rows="3" placeholder="Your answer (optional, not saved)" aria-label="Your answer" data-autofocus></textarea><div class="row"><button class="btn pri" data-reveal>Show answer</button><span class="mut small kbd">Ctrl+Enter</span></div>`
+    }</div>`;
+  }
+  function gradeBtns(x, auto) {
+    const g = qz.grades[x.id];
+    return `<div class="grades" role="group" aria-label="Grade yourself">${GRADES.map(([v, l], k) => `<button class="gbtn g${v}" data-grade="${v}" data-q="${esc(x.id)}" aria-pressed="${g === v}" ${auto && k === 0 ? "data-autofocus" : ""}>${l}${auto ? `<kbd>${k + 1}</kbd>` : ""}</button>`).join("")}</div>`;
+  }
+
+  function vResult(b) {
+    const d = qz.done,
+      V = VERDICT[d.v],
+      fresh = d.v === "part" && d.months != null && d.months <= 2,
+      gaps = (qz.gaps || []).slice(0, 3),
+      when =
+        d.months == null
+          ? "No listen date logged, so the verdict uses your score only. Add dates in the book's listening log."
+          : d.months <= 0
+            ? "Last listened this month."
+            : `Last listened ${d.months} month${d.months > 1 ? "s" : ""} ago (${fmtM(b.lastRead)}).`;
+    const fill = (f) => {
+      if (!f) return "";
+      if (f.id && byId(f.id))
+        return ` <button class="lnk" data-open="${esc(f.id)}">${esc(byId(f.id).title)}</button>`;
+      return f.title ? ` <i>${esc(f.title)}</i>${f.author ? " by " + esc(f.author) : ""}` : "";
+    };
+    return `<div class="verdict ${V.cls}"><div class="vs"><b>${d.score}</b><span>/ 100</span></div><div><p class="vl">Verdict</p><h3>${V.name}</h3><p>${esc(V.say)}</p><p class="mut small">${esc(when)}${fresh ? " This could be fresh memory, so the next check stays soon." : ""}</p></div></div>
+<div class="rgrid"><section><h3>Ideas to strengthen</h3>${
+      d.weak.length
+        ? `<ul class="weak">${d.weak.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
+        : '<p class="mut">None. You nailed every idea.</p>'
+    }<p class="mut small">Next check: <b>${fmtD(d.due)}</b> (${relD(d.due)}).${d.queued ? " Added to the end of Up next." : ""}</p></section>
+<section><h3>Beyond the book</h3>${
+      gaps.length
+        ? `<ul class="gaps">${gaps.map((g) => `<li><p>${esc(g.gap || g.tip || "")}${g.guess ? ' <span class="guess">unsure</span>' : ""}</p>${g.fill ? `<p class="small">Fill it with:${fill(g.fill)}</p>` : ""}${g.why ? `<p class="mut small">${esc(g.why)}</p>` : ""}</li>`).join("")}</ul>`
+        : '<p class="mut">Tips on what this book leaves out arrive with its question set.</p>'
+    }${qz.conf === "low" ? '<p class="mut small">The question set for this book is marked low confidence; check the answers against the book.</p>' : ""}</section></div>
+<div class="row"><button class="btn" data-quiz="${b.id}">Take it again</button><button class="btn pri" data-quit>Back to all books</button></div>`;
+  }
+
+  function testRow(b, due) {
+    const r = lastRes(b.id),
+      rec = S.quiz?.[b.id],
+      hasCore = !!CORE()[b.id]?.questions?.length;
+    return `<article class="trow">${mini(b)}<div><h3>${esc(b.title)}</h3><p class="mut small">${
+      r
+        ? `<span class="vp ${VERDICT[r.verdict].cls}">${VERDICT[r.verdict].name}</span> ${r.score}/100 on ${fmtD(r.at)}`
+        : "Not tested yet"
+    }${rec && rec.due ? ` · next check ${due ? `<b>${relD(rec.due)}</b>` : fmtD(rec.due)}` : ""}${hasCore ? "" : " · quick recall"}</p></div><button class="btn ${due || !r ? "pri" : ""}" data-quiz="${b.id}">${r ? "Test again" : "Test me"}</button></article>`;
+  }
+
+  function vTest() {
+    if (qz) return vQuiz();
+    const now = Date.now(),
+      bs = S.books.filter(quizzable),
+      dueOf = (b) => S.quiz?.[b.id]?.due || 0,
+      due = bs.filter((b) => dueOf(b) && dueOf(b) <= now).sort((a, b) => dueOf(a) - dueOf(b)),
+      soon = bs.filter((b) => dueOf(b) > now && dueOf(b) <= now + 7 * DAY).sort((a, b) => dueOf(a) - dueOf(b)),
+      fresh = bs.filter((b) => !lastRes(b.id)),
+      rest = bs.filter((b) => lastRes(b.id) && !due.includes(b) && !soon.includes(b)).sort((a, b) => dueOf(a) - dueOf(b));
+    const sec = (t, list, isDue, emptyMsg) =>
+      list.length || emptyMsg
+        ? `<section class="tsec"><h3>${t}<span>${list.length}</span></h3>${list.length ? `<div class="tlist">${list.map((b) => testRow(b, isDue)).join("")}</div>` : `<div class="empty">${emptyMsg}</div>`}</section>`
+        : "";
+    return `<h2>Test me</h2><p class="mut">Answer from memory, reveal the model answer, and grade yourself honestly. You get a verdict per book: <b>Part of you</b>, <b>Refresh</b> the weak ideas, or <b>Re-listen</b>. Good results come back for a check after 1 week, 1 month, 3 months and 6 months.</p>
+${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this week", soon, true)}${sec("Not tested yet", fresh, false)}${sec("Tested", rest, false)}`;
+  }
+
   function renderMain() {
     stats();
     document
@@ -239,14 +496,20 @@
         ),
       );
     $("#main").innerHTML =
-      view === "shelf" ? vShelf() : view === "next" ? vNext() : vPyramid();
+      view === "shelf"
+        ? vShelf()
+        : view === "next"
+          ? vNext()
+          : view === "test"
+            ? vTest()
+            : vPyramid();
     if (view === "shelf") {
       $("#sort").value = sort;
       renderList();
     }
   }
   function setView(v) {
-    view = ["pyramid", "shelf", "next"].includes(v) ? v : "pyramid";
+    view = ["pyramid", "shelf", "next", "test"].includes(v) ? v : "pyramid";
     try {
       localStorage.setItem("shelf-view", view);
     } catch (e) {}
@@ -490,6 +753,26 @@
       setView(d.view);
       window.scrollTo({ top: 0 });
     } else if (d.open) openBook(d.open);
+    else if (d.quiz) startQuiz(d.quiz);
+    else if ("quit" in d) {
+      qz = null;
+      renderMain();
+      window.scrollTo({ top: 0 });
+    } else if ("reveal" in d && qz) {
+      qz.shown = true;
+      renderMain();
+      focusQuiz();
+    } else if (d.grade && qz) {
+      qz.grades[d.q] = +d.grade;
+      if (qz.list) renderMain();
+      else if (qz.i < qz.items.length - 1) {
+        qz.i++;
+        qz.shown = false;
+        qz.typed = "";
+        renderMain();
+        focusQuiz();
+      } else finishQuiz();
+    } else if ("qfinish" in d && qz) finishQuiz();
     else if ("close" in d) closeDlg();
     else if (d.filter) {
       filter = d.filter;
@@ -592,6 +875,7 @@
       if (undoSnap) {
         S = JSON.parse(undoSnap);
         migrate();
+        qz = null;
         undoSnap = null;
         openId = null;
         $("#dlg").innerHTML = "";
@@ -630,6 +914,10 @@
   // Form inputs
   document.addEventListener("input", (e) => {
     const t = e.target;
+    if (t.classList.contains("qa") && qz) {
+      qz.typed = t.value;
+      return;
+    }
     if (t.id === "q") {
       q = t.value;
       renderList();
@@ -705,6 +993,14 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeDlg();
+    // Quiz shortcuts: Ctrl/Cmd+Enter shows the answer, 1/2/3 grade it
+    if (!qz || qz.done || qz.list || openId || view !== "test") return;
+    if (!qz.shown && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      $("#main [data-reveal]")?.click();
+    } else if (qz.shown && ["1", "2", "3"].includes(e.key)) {
+      $(`#main [data-grade="${+e.key - 1}"]`)?.click();
+    }
   });
   window.addEventListener("hashchange", () => setView(location.hash.slice(1)));
 
