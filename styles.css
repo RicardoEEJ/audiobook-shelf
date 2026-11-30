@@ -1223,3 +1223,15 @@ output {
 .btn.sync[data-state="error"]::before {
   background: #d2452f;
 }
+.stabs {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.spass {
+  margin-top: 18px;
+}
+.spass summary {
+  cursor: pointer;
+  font-weight: 600;
+}
