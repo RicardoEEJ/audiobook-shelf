@@ -21,13 +21,15 @@
     } catch (e) {}
   };
 
-  // The magic link comes back as #access_token=...&refresh_token=...  Take it off the address
-  // before app.js reads the hash (it uses the hash for the current tab).
+  // Email links (confirm account, reset password) come back as #access_token=...&refresh_token=...
+  // Take that off the address before app.js reads the hash (it uses the hash for the current tab).
   let linkTokens = null,
+    linkType = "",
     linkError = "";
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("access_token") && h.get("refresh_token")) {
     linkTokens = { access_token: h.get("access_token"), refresh_token: h.get("refresh_token") };
+    linkType = h.get("type") || "";
   } else if (h.get("error_description")) {
     linkError = h.get("error_description").replace(/\+/g, " ");
   }
@@ -47,7 +49,9 @@
     pending = false,
     running = null,
     timer = null,
-    sentTo = "";
+    sentTo = "",
+    mode = "in", // signed-out form: in (sign in) | up (create account) | forgot
+    mustReset = false; // came back from a "reset password" email: ask for the new password
 
   // ---------- Merge ----------
   // Newer shelf (by savedAt) wins for books and settings. Quiz history is merged entry by entry,
@@ -162,16 +166,28 @@
     let body;
     if (state === "off")
       body = `<p>Sync is not set up yet, so this shelf is saved only in this browser.</p><p>To sync between your devices, create a free Supabase project and put its URL and key in <code>supabase-config.js</code>. The steps are in <code>SUPABASE_SETUP.md</code> in the repository.</p>`;
-    else if (!user)
-      body = `<p>Sign in to keep your shelf, quiz results and review dates the same on every device. Your shelf keeps working offline.</p>
-<label class="sfield">Email<input class="inp" id="s-email" type="email" autocomplete="email" value="${esc(sentTo || get("shelf-sync-email") || "")}"></label>
-<div class="row"><button class="btn pri" id="s-send">Email me a sign-in link</button></div>
-${state === "sent" ? `<p class="sok">Sent to ${esc(sentTo)}. Open the link on this device, or type the code from the email here:</p><label class="sfield">Code<input class="inp" id="s-code" inputmode="numeric" autocomplete="one-time-code"></label><div class="row"><button class="btn pri" id="s-verify">Sign in with code</button></div>` : ""}
-${detail ? `<p class="serr">${esc(detail)}</p>` : ""}`;
+    else if (!user) {
+      const email = esc(sentTo || get("shelf-sync-email") || "");
+      const tabs = `<div class="stabs" role="tablist"><button class="chip" data-mode="in" aria-pressed="${mode === "in"}">Sign in</button><button class="chip" data-mode="up" aria-pressed="${mode === "up"}">Create account</button></div>`;
+      const msg = detail ? `<p class="${state === "sent" ? "sok" : "serr"}">${esc(detail)}</p>` : "";
+      if (mode === "forgot")
+        body = `<p>Type your email and we'll send a link to choose a new password. Open it on any device; after that you sign in with the password everywhere.</p>
+<form id="s-form" data-act="forgot"><label class="sfield">Email<input class="inp" id="s-email" type="email" autocomplete="email" required value="${email}"></label>
+<div class="row"><button class="btn pri" type="submit">Send reset link</button><button class="btn" type="button" data-mode="in">Back to sign in</button></div></form>${msg}`;
+      else
+        body = `<p>Use one account on all your devices to keep your shelf, quiz results and review dates the same everywhere. Your shelf keeps working offline.</p>${tabs}
+<form id="s-form" data-act="${mode}"><label class="sfield">Email<input class="inp" id="s-email" type="email" autocomplete="email" required value="${email}"></label>
+<label class="sfield">Password${mode === "up" ? " (at least 6 characters)" : ""}<input class="inp" id="s-pass" type="password" minlength="6" required autocomplete="${mode === "up" ? "new-password" : "current-password"}"></label>
+<div class="row"><button class="btn pri" type="submit">${mode === "up" ? "Create account" : "Sign in"}</button>${mode === "in" ? '<button class="btn" type="button" data-mode="forgot">Forgot password?</button>' : ""}</div></form>${msg}`;
+    } else if (mustReset)
+      body = `<p>Signed in as <b>${esc(user.email)}</b>. Choose your password; you'll use it to sign in on your other devices.</p>
+<form id="s-form" data-act="setpass"><label class="sfield">New password (at least 6 characters)<input class="inp" id="s-pass" type="password" minlength="6" required autocomplete="new-password"></label>
+<div class="row"><button class="btn pri" type="submit">Save password</button></div></form>${detail ? `<p class="${state === "error" || /password/i.test(detail) ? "serr" : "sok"}">${esc(detail)}</p>` : ""}`;
     else
       body = `<p>Signed in as <b>${esc(user.email)}</b>.</p><p>${esc(LABEL[state])}${lastOk ? ` · last synced ${ago(lastOk)}` : ""}</p>${detail ? `<p class="${state === "error" ? "serr" : "sok"}">${esc(detail)}</p>` : ""}
 <div class="row"><button class="btn pri" id="s-now">Sync now</button><button class="btn" id="s-out">Sign out</button></div>
-<p class="mut">Signing out keeps a copy of your shelf in this browser.</p>`;
+<p class="mut">Signing out keeps a copy of your shelf in this browser.</p>
+<details class="spass"><summary>Set or change password</summary><form id="s-form" data-act="setpass"><label class="sfield">New password (at least 6 characters)<input class="inp" id="s-pass" type="password" minlength="6" required autocomplete="new-password"></label><div class="row"><button class="btn" type="submit">Save password</button></div></form></details>`;
     $("#syncdlg").innerHTML = `<div class="ov" data-sclose></div><div class="panel spanel" role="dialog" aria-modal="true" aria-labelledby="st"><div class="shead"><h2 id="st">Sync your devices</h2><button class="x" data-sclose aria-label="Close">×</button></div>${body}
 <h3>Backup file</h3><p class="mut">A copy of everything (books, quiz results, review dates) you can keep or move by hand.</p><div class="row"><button class="btn" id="s-dl">Download backup</button><label class="btn sfile">Load backup file<input type="file" id="s-file" accept=".json,application/json" hidden></label></div></div>`;
   }
@@ -183,33 +199,70 @@ ${detail ? `<p class="serr">${esc(detail)}</p>` : ""}`;
     $("#syncdlg").innerHTML = "";
   }
 
-  async function send() {
-    const email = ($("#s-email").value || "").trim();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return set(state, "Type your email address first.");
-    put("shelf-sync-email", email);
-    $("#s-send").disabled = true;
-    const { error } = await sb.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: location.origin + location.pathname },
-    });
-    if (error) return set("out", error.message);
-    sentTo = email;
-    set("sent", "");
+  const back = location.origin + location.pathname;
+  function nice(err) {
+    const m = (err && err.message) || String(err);
+    if (/invalid login credentials/i.test(m))
+      return "Wrong email or password. If you first signed in with an email link, you don't have a password yet: tap Forgot password? to set one.";
+    if (/email not confirmed/i.test(m)) return "Confirm your email first: open the link Supabase sent you, then sign in here.";
+    if (/already registered|already exists/i.test(m)) return "That email already has an account. Sign in instead, or tap Forgot password? to set a new password.";
+    if (/rate limit|too many/i.test(m)) return "Supabase is limiting emails right now. Wait 15–20 minutes and try again.";
+    return m;
   }
-  async function verify() {
-    const token = ($("#s-code").value || "").replace(/\s/g, "");
-    if (!token) return;
-    const { error } = await sb.auth.verifyOtp({ email: sentTo, token, type: "email" });
-    if (error) set("sent", error.message);
+  async function submit(form) {
+    const act = form.dataset.act,
+      email = ($("#s-email")?.value || "").trim(),
+      password = $("#s-pass")?.value || "";
+    if (email) put("shelf-sync-email", email);
+    const btn = form.querySelector("[type=submit]");
+    btn.disabled = true;
+    let r;
+    if (act === "in") r = await sb.auth.signInWithPassword({ email, password });
+    else if (act === "up") {
+      r = await sb.auth.signUp({ email, password, options: { emailRedirectTo: back } });
+      // Supabase hides "already registered" behind a fake success with no identities
+      if (!r.error && r.data.user && !r.data.session && !(r.data.user.identities || []).length)
+        r = { error: { message: "already registered" } };
+      else if (!r.error && !r.data.session) {
+        sentTo = email;
+        mode = "in";
+        return set("sent", `Account created. Open the confirmation email sent to ${email}, then sign in here with your password.`);
+      }
+    } else if (act === "forgot") {
+      r = await sb.auth.resetPasswordForEmail(email, { redirectTo: back });
+      if (!r.error) {
+        sentTo = email;
+        return set("sent", `Sent to ${email}. Open the link (on any device) and choose your new password there.`);
+      }
+    } else if (act === "setpass") {
+      r = await sb.auth.updateUser({ password });
+      if (!r.error) {
+        mustReset = false;
+        form.closest("details")?.removeAttribute("open");
+        return set(state === "sent" || state === "out" ? "syncing" : state, "Password saved. Use it to sign in on your other devices.");
+      }
+    }
+    if (r && r.error) {
+      btn.disabled = false;
+      set(user ? state : state === "sent" ? "sent" : "out", nice(r.error));
+    }
   }
+  document.addEventListener("submit", (e) => {
+    if (e.target.id !== "s-form") return;
+    e.preventDefault();
+    submit(e.target);
+  });
 
   document.addEventListener("click", async (e) => {
     const el = e.target.closest("button,[data-sclose]");
     if (!el) return;
     if (el.id === "sync") openPanel();
     else if (el.hasAttribute("data-sclose")) closePanel();
-    else if (el.id === "s-send") send();
-    else if (el.id === "s-verify") verify();
+    else if (el.dataset.mode) {
+      mode = el.dataset.mode;
+      set(state === "sent" ? "out" : state, "");
+      $("#s-email")?.focus();
+    }
     else if (el.id === "s-now") syncNow();
     else if (el.id === "s-out") {
       await sb.auth.signOut();
@@ -251,11 +304,13 @@ ${detail ? `<p class="serr">${esc(detail)}</p>` : ""}`;
         if (u && u.id !== was) {
           detail = "";
           setTimeout(syncNow, 0); // outside the auth callback, as Supabase recommends
-          if (state === "sent") closePanel();
+          if (mustReset) openPanel();
+          else if ($("#syncdlg").innerHTML && !$("#syncdlg details")) closePanel();
         } else if (!u && was) set("out", "");
       });
       (async () => {
         if (linkTokens) {
+          mustReset = linkType === "recovery";
           const { error } = await sb.auth.setSession(linkTokens);
           if (error) set("out", "That sign-in link did not work: " + error.message);
         } else if (linkError) set("out", "That sign-in link did not work: " + linkError);

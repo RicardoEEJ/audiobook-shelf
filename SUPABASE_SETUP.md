@@ -56,20 +56,7 @@ You should see "Success. No rows returned".
 
 (Email sign-in is turned on by default, so there is nothing to change under Providers.)
 
-## 4. Optional (fine to skip): a code in the email
-
-You can skip this step: the sign-in link works without it. Some Supabase projects don't let you
-edit email templates until you set up your own email sender, so if you can't find or save it, skip it.
-On the phone, if the link opens inside the mail app, long-press it and choose to open it in the
-browser you use for the shelf (Safari or Chrome).
-
-If you can edit it and want a code you can type instead of a link:
-
-1. **Authentication** → **Emails** (or **Email Templates**) → **Magic Link**.
-2. Add this line to the message body and click **Save**:
-   `<p>Or type this code in the shelf: {{ .Token }}</p>`
-
-## 5. Copy the two values the page needs
+## 4. Copy the two values the page needs
 
 1. Click the **Connect** button at the top of the project page (or **Project Settings** → **API Keys**).
 2. Copy the **Project URL**, which looks like `https://abcdefghijklmnop.supabase.co`.
@@ -81,7 +68,7 @@ If you can edit it and want a code you can type instead of a link:
 The publishable / anon key is designed to be public in web pages: the Row Level Security rules
 from step 2 are what keep your data private.
 
-## 6. Put them in the site (on GitHub, no install)
+## 5. Put them in the site (on GitHub, no install)
 
 Either paste both values in the project thread and Claude will add them, or:
 
@@ -92,21 +79,29 @@ Either paste both values in the project thread and Claude will add them, or:
 
 GitHub Pages updates the site within a minute or two.
 
-## 7. Sign in on each device
+## 6. Create your account, then sign in on each device
 
 1. Open the shelf and click **Sync: sign in** at the bottom of the page.
-2. Type your email and click **Email me a sign-in link**.
-3. Open the link on that same device (or type the code from step 4).
+2. First time only: tap **Create account**, type your email and a password, and tap
+   **Create account**. Supabase emails you a confirmation link; open it once (on any device).
+3. On every device (office, home, phone): tap **Sign in** and use the same email and password.
+
+Already signed in once with an email link and never set a password? On a device where the shelf
+says **Synced**, open the sync panel → **Set or change password**. Or, on the sign-in screen, tap
+**Forgot password?**, open the email on any device, and choose a password there.
 
 The first device you sign in on uploads its shelf. Every other device merges what it has with the
 cloud copy, then keeps syncing automatically: after each change, when you come back to the tab,
 and every few minutes. The footer button shows **Synced**, **Syncing…** or **Offline: saved here,
-syncs later**. You stay signed in, so this is once per device.
+syncs later**. You stay signed in, so you only type the password once per device.
+
+To skip the confirmation email when creating an account: **Authentication** → **Sign In / Providers**
+→ **Email** → turn off **Confirm email** → **Save**.
 
 Supabase's built-in email sender only sends a few emails per hour. If an email doesn't arrive,
 wait a bit before asking for another.
 
-## 8. Optional: stop other people from creating accounts
+## 7. Optional: stop other people from creating accounts
 
 Once all your devices are signed in: **Authentication** → **Sign In / Providers** (or **Settings**)
 → turn off **Allow new users to sign up** → **Save**. Strangers could never see your shelf anyway,
