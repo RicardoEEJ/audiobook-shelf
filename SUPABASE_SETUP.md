@@ -56,10 +56,14 @@ You should see "Success. No rows returned".
 
 (Email sign-in is turned on by default, so there is nothing to change under Providers.)
 
-## 4. Optional but handy on the phone: a code in the email
+## 4. Optional (fine to skip): a code in the email
 
-The email contains a link. If you'd rather type a code (useful when your phone opens links in the
-mail app instead of your browser):
+You can skip this step: the sign-in link works without it. Some Supabase projects don't let you
+edit email templates until you set up your own email sender, so if you can't find or save it, skip it.
+On the phone, if the link opens inside the mail app, long-press it and choose to open it in the
+browser you use for the shelf (Safari or Chrome).
+
+If you can edit it and want a code you can type instead of a link:
 
 1. **Authentication** → **Emails** (or **Email Templates**) → **Magic Link**.
 2. Add this line to the message body and click **Save**:
