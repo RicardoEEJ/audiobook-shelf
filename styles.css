@@ -1157,3 +1157,69 @@ output {
 .qmine p {
   margin: 4px 0 0;
 }
+
+/* Cloud sync */
+#syncdlg .ov {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 25, 0.55);
+  z-index: 20;
+}
+.spanel {
+  font-size: 15px;
+}
+.shead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.shead h2 {
+  font-size: 28px;
+  margin: 0;
+}
+.spanel h3 {
+  margin: 30px 0 4px;
+}
+.sfield {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mut);
+}
+.serr {
+  color: light-dark(#a3271b, #ff9a8c);
+}
+.sok {
+  color: light-dark(#1f6b45, #8fdcb0);
+}
+.sfile {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.btn.sync::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  margin-right: 7px;
+  background: var(--line);
+  vertical-align: 1px;
+}
+.btn.sync[data-state="ok"]::before {
+  background: #2e9d63;
+}
+.btn.sync[data-state="syncing"]::before,
+.btn.sync[data-state="offline"]::before,
+.btn.sync[data-state="sent"]::before {
+  background: var(--gold);
+}
+.btn.sync[data-state="error"]::before {
+  background: #d2452f;
+}
