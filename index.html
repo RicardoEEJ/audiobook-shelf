@@ -14,13 +14,13 @@
   <body>
     <div id="root"></div>
 
-    <!-- Starting data (your books). Edits you make in the page are saved in the browser's localStorage. -->
+    <!-- Starting data (your books). Once you sign in, edits are saved in your Supabase database
+         (sync.js); the browser keeps an offline copy. -->
     <script src="data.js"></script>
     <!-- Cloud sync: Supabase client, your project settings, and the sync code -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
     <script src="supabase-config.js"></script>
     <script src="sync.js"></script>
-    <script src="core.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
