@@ -1,6 +1,8 @@
-// Cloud sync with Supabase.
-// The shelf keeps working from localStorage (offline cache). When you sign in, the whole shelf is
-// saved as one row in the shelf_state table and merged with the other devices you use.
+// Cloud storage with Supabase.
+// When you are signed in, everything on the shelf (books, notes, status, tier, score, listens, quiz
+// results) is saved as one row in your Supabase shelf_state table, a moment after each change.
+// localStorage is only an offline copy, so the page still opens and keeps edits without internet;
+// those edits are uploaded as soon as it is back online.
 (() => {
   const CFG = window.SUPABASE_CONFIG || {};
   const ON = !!(CFG.url && CFG.key && window.supabase);
@@ -50,6 +52,7 @@
     running = null,
     timer = null,
     sentTo = "",
+    dirty = false, // a change is saved on this device but not yet in the database
     mode = "in", // signed-out form: in (sign in) | up (create account) | forgot
     mustReset = false; // came back from a "reset password" email: ask for the new password
 
@@ -101,6 +104,7 @@
         const { data: row, error } = await sb.from("shelf_state").select("data, saved_at").eq("user_id", user.id).maybeSingle();
         if (error) throw error;
         const local = app.get(); // read after the download, so an edit made meanwhile is included
+        dirty = false; // this upload carries every change made so far
         let next = local;
         if (row && row.data && Array.isArray(row.data.books)) {
           const edited = (local.savedAt || 0) !== ((window.INITIAL_STATE || {}).savedAt || 0);
@@ -135,7 +139,18 @@
   }
   function later(ms) {
     clearTimeout(timer);
-    timer = setTimeout(syncNow, ms);
+    timer = setTimeout(() => {
+      timer = null;
+      syncNow();
+    }, ms);
+  }
+  // Leaving or hiding the page: upload a waiting change now instead of after the delay
+  function flush() {
+    if (timer && user) {
+      clearTimeout(timer);
+      timer = null;
+      syncNow();
+    }
   }
 
   // ---------- Status + panel ----------
@@ -148,9 +163,24 @@
     offline: "Offline: saved here, syncs later",
     error: "Sync problem",
   };
+  // The footer line next to the sync button says where the latest change is saved.
+  function footer() {
+    const e = $("#sv");
+    if (!e) return;
+    let t;
+    if (state === "off") t = "Saved on this device only (database not set up)";
+    else if (!sb) t = "Saved on this device only (the database library did not load; reload when online)";
+    else if (!user) t = "Saved on this device only. Sign in to save to your database";
+    else if (state === "offline") t = "Offline: saved on this device, goes to your database when back online";
+    else if (state === "error") t = "Saved on this device. Could not reach your database, will retry";
+    else if (dirty || state === "syncing") t = "Saving to your database…";
+    else t = "Saved in your Supabase database";
+    e.textContent = t;
+  }
   function set(s, d) {
     state = s;
     if (d !== undefined) detail = d;
+    footer();
     const b = $("#sync");
     if (b) {
       b.textContent = LABEL[s];
@@ -320,13 +350,19 @@
       addEventListener("online", () => later(500));
       addEventListener("offline", () => user && set("offline"));
       addEventListener("focus", () => later(300));
-      document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && later(300));
+      document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? later(300) : flush()));
+      addEventListener("pagehide", flush);
       setInterval(() => document.visibilityState === "visible" && syncNow(), 3 * 60 * 1000);
     },
     // app.js calls this after every local change
+    // Typing (notes, summary...) calls this on every key; the upload waits 1.5 s after the last one.
     changed() {
-      if (user) later(1500);
+      if (!user) return footer();
+      dirty = true;
+      footer();
+      later(1500);
     },
+    footer,
     merge, // exposed for testing
   };
 })();

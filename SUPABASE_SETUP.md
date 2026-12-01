@@ -1,7 +1,10 @@
 # Sync your shelf between devices (Supabase)
 
-The shelf works without this: everything is saved in the browser you use. Follow these steps once
-so your books, quiz results and review dates are the same at the office, at home and on your phone.
+Once this is set up and you are signed in, everything on the shelf (books, notes, status, tier,
+score, quiz results, review dates) is saved in your Supabase database a moment after each change,
+and is the same at the office, at home and on your phone. The footer line says where your latest
+change is saved: "Saved in your Supabase database" when it's in the cloud. Without signing in,
+the shelf still works but is saved only in the browser you use.
 Everything is done in the browser; you don't need VS Code or any install. It takes about 10 minutes.
 
 How it works: your whole shelf is saved as one row in a Supabase table that only your account can

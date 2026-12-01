@@ -566,7 +566,8 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     renderMain();
   }
 
-  // Saving: everything is stored in this browser's localStorage (also the offline cache for sync.js)
+  // Saving: every change goes to localStorage at once (offline copy), then sync.js uploads it to
+  // the Supabase database when you are signed in (the footer line says which).
   function changed() {
     S.savedAt = Date.now();
     store();
@@ -575,7 +576,8 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
   function store() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(S));
-      sv("Saved in this browser");
+      if (window.ShelfSync) window.ShelfSync.footer();
+      else sv("Saved in this browser");
     } catch (e) {
       sv("Could not save in this browser");
     }
@@ -1022,7 +1024,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     } catch (e) {}
   }
   setView(v0);
-  sv("Saved in this browser");
+  if (!window.ShelfSync) sv("Saved in this browser");
 
   // Cloud sync (sync.js): it reads the shelf, and swaps in the merged shelf from other devices.
   window.ShelfSync?.start({
