@@ -996,7 +996,10 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         $("#da").textContent = b.author + (b.year ? " · " + b.year : "");
     }
     changed();
-    renderMain();
+    // Typing in a text field (notes, version, summary, title...) must not redraw the page behind
+    // the panel on every key: that rebuilt every cover and made the background blink.
+    // The page is redrawn when the panel closes (closeDlg), so text edits still show up there.
+    if (t.tagName === "SELECT" || t.type === "range") renderMain();
   });
 
   document.addEventListener("keydown", (e) => {
