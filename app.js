@@ -149,17 +149,68 @@
       lat = S.books.filter((b) => b.status === "later"),
       rd = S.books.filter((b) => b.status === "read");
     return `<div class="pgrid"><section><h2>My pyramid of influence</h2><p class="mut">The higher a book sits, the more it shaped me. Drag a spine to reorder it or move it to another level (press and hold on a phone). Tap it to score it.</p><div class="pyr">${tiers}<div class="plank"></div><div class="tier dnf" style="--w:100%"><div class="tl">Didn't work for me<span>${dnf.length}</span></div><div class="stk" data-tier="0">${dnf.map((b) => spine(b, i++)).join("") || '<div class="empty">Nothing here</div>'}</div></div></div></section>
-<aside class="side"><h2>Listening now</h2>${lis.map((b) => `<article class="lcard">${mini(b)}<div><h3>${esc(b.title)}</h3><p class="mut">${esc(b.author)}</p>${b.version ? `<p class="ver">${esc(b.version.length > 110 ? b.version.slice(0, 110) + "…" : b.version)}</p>` : ""}<div class="row"><button class="btn" data-open="${b.id}">Details</button><button class="btn pri" data-finish="${b.id}">Finished</button></div></div></article>`).join("") || '<div class="empty">Nothing playing. Start one from Up next.</div>'}
+<aside class="side"><h2>Listening now</h2>${lis.map((b) => `<article class="lcard">${mini(b)}<div><h3>${esc(b.title)}</h3><p class="mut">${esc(b.author)}</p>${b.version ? `<p class="ver">${esc(b.version.length > 110 ? b.version.slice(0, 110) + "…" : b.version)}</p>` : ""}<div class="row"><button class="btn" data-open="${b.id}">Details</button><button class="btn pri" data-finish="${b.id}">Finished</button>${revertHtml(b, true)}</div></div></article>`).join("") || '<div class="empty">Nothing playing. Start one from Up next.</div>'}
 <h2 style="margin-top:12px">Next in line</h2><div class="nl">${qu.map((b, i) => `<article class="nrow">${mini(b)}<div><h3>${esc(b.title)}</h3><p class="mut">${esc(b.author)}</p></div><div class="nb">${i === 0 ? `<button class="btn pri rm" data-start="${b.id}">Start</button>` : ""}<button class="btn rm" data-unqueue="${b.id}" aria-label="Remove ${esc(b.title)} from Next in line">Remove</button></div></article>`).join("") || '<div class="empty">No books lined up</div>'}</div>
 <label class="addq">Add a book to this list<select class="inp" id="addq"><option value="">Choose a book…</option>${lat.length ? `<optgroup label="Ideas for later">${lat.map((b) => `<option value="${b.id}">${esc(b.title)}</option>`).join("")}</optgroup>` : ""}${rd.length ? `<optgroup label="Listen again">${rd.map((b) => `<option value="${b.id}">${esc(b.title)}</option>`).join("")}</optgroup>` : ""}<option value="new">+ A new book</option></select></label>${qu.length ? '<button class="btn" data-view="next">Open full queue</button>' : ""}</aside></div>`;
   }
 
+  // Status history: every status move saves where the book was in b.hist (newest last, synced
+  // with the rest of the shelf), so "Undo last move" can put it back exactly, queue spot included.
+  const HIST_MAX = 10;
+  const BACK = { read: "Read", listening: "Listening now", next: "Next in line", later: "Later" };
+  const backName = (h) =>
+    h.status === "read" ? (h.tier === 0 ? TN[0] : "Read") : BACK[h.status];
+  function snapStatus(b, extra) {
+    const h = { status: b.status, tier: b.tier ?? null, at: Date.now(), ...extra };
+    if (b.status === "next") h.pos = queue().findIndex((x) => x.id === b.id);
+    if (b.prev) h.prev = JSON.parse(JSON.stringify(b.prev));
+    b.hist = [...(b.hist || []), h].slice(-HIST_MAX);
+  }
+  // The step "Undo last move" goes back to. A book that was started before history existed can
+  // still go back to the front of Next in line.
+  const lastMove = (b) =>
+    b.hist?.length
+      ? b.hist[b.hist.length - 1]
+      : b.status === "listening"
+        ? { status: "next", tier: b.tier ?? null, pos: 0 }
+        : null;
+  function revertStatus(b) {
+    const h = lastMove(b);
+    if (!h) return null;
+    if (b.hist?.length) b.hist.pop();
+    if (b.hist && !b.hist.length) delete b.hist;
+    const qu = queue().filter((x) => x.id !== b.id);
+    b.status = h.status;
+    b.tier = h.tier;
+    if (h.prev) b.prev = JSON.parse(JSON.stringify(h.prev));
+    else delete b.prev;
+    if (h.month) {
+      // the listen date that Finished added
+      const i = b.listens.indexOf(h.month);
+      if (i >= 0) b.listens.splice(i, 1);
+      syncListens(b);
+    }
+    if (h.status === "next") {
+      qu.splice(Math.min(Math.max(h.pos ?? qu.length, 0), qu.length), 0, b);
+      qu.forEach((x, i) => (x.order = i + 1));
+    }
+    return h;
+  }
+  function revertHtml(b, short) {
+    const h = lastMove(b);
+    return h
+      ? `<button class="btn undo" data-revert="${b.id}" title="Undo last move">${short ? "Back" : "Undo last move: back"} to ${esc(backName(h))}</button>`
+      : "";
+  }
+
   function queueBook(b) {
+    snapStatus(b);
     if (b.status === "read") b.prev = { status: "read", tier: b.tier };
     b.status = "next";
     b.order = maxOrder() + 1;
   }
   function unqueue(b) {
+    snapStatus(b);
     if (b.prev) {
       Object.assign(b, b.prev);
       delete b.prev;
@@ -551,13 +602,22 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
           [0, TN[0]],
         ],
         b.tier ?? 4,
-      )}</select></label>
+      )}</select></label><div class="wide rev" id="rev">${revertHtml(b)}</div>
 <label>My score <output id="so">${b.score ? fmtS(b.score) + " / 10" : "Not rated"}</output><input type="range" id="f-score" min="0" max="10" step="0.5" value="${b.score || 0}"></label><div class="wide log" id="log">${logHtml(b)}</div>
 <label class="wide">Version (the one I use or recommend)<textarea id="f-version" rows="2">${esc(b.version)}</textarea></label><label class="wide">My notes<textarea id="f-notes" rows="3" placeholder="Quotes, takeaways, what I want to apply">${esc(b.notes)}</textarea></label></div>
 <section class="about">${b.summary ? `<p>${esc(b.summary)}</p>` : ""}${b.ideas.length ? `<h3>Key ideas</h3><ul>${b.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${b.why ? `<h3>How it fits my list</h3><p>${esc(b.why)}</p>` : ""}</section>
 <details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
 <div class="pfoot"><button class="btn danger" id="del">Delete book</button><button class="btn pri" data-close>Done</button></div></div>`;
     $("#dlg .x").focus();
+  }
+  // After an undo, update the open panel in place instead of rebuilding it.
+  function patchPanel(b) {
+    if (openId !== b.id) return;
+    $("#f-status").value = b.status;
+    $("#f-tier").value = b.tier ?? 4;
+    $("#tierL").hidden = b.status !== "read";
+    $("#rev").innerHTML = revertHtml(b);
+    renderLog();
   }
   function closeDlg() {
     if (!openId) return;
@@ -896,6 +956,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     } else if (d.finish) {
       const b = byId(d.finish);
       bk();
+      snapStatus(b, b.listens.includes(thisMonth()) ? {} : { month: thisMonth() });
       Object.assign(b, { status: "read", tier: b.tier ?? 4 });
       b.listens.push(thisMonth());
       syncListens(b);
@@ -907,6 +968,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     } else if (d.start) {
       const b = byId(d.start);
       bk();
+      snapStatus(b);
       b.status = "listening";
       changed();
       renderMain();
@@ -925,6 +987,15 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       changed();
       renderMain();
       toast(`Removed ${b.title} from Next in line`, true);
+    } else if (d.revert) {
+      const b = byId(d.revert);
+      if (!b || !lastMove(b)) return;
+      bk();
+      const h = revertStatus(b);
+      changed();
+      renderMain();
+      patchPanel(b);
+      toast(`${b.title} is back in ${backName(h)}`, true);
     } else if (d.up || d.down) {
       const qu = queue(),
         i = qu.findIndex((b) => b.id === (d.up || d.down)),
@@ -1082,10 +1153,12 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         .map((s) => s.trim())
         .filter(Boolean);
     else if (k === "status") {
+      snapStatus(b);
       b.status = t.value;
       if (b.status === "read" && b.tier == null) b.tier = 4;
       if (b.status === "next") b.order = maxOrder() + 1;
       $("#tierL").hidden = b.status !== "read";
+      $("#rev").innerHTML = revertHtml(b);
     } else {
       b[k] = t.value;
       if (k === "title") $("#dt").textContent = t.value;
