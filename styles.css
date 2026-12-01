@@ -1235,3 +1235,13 @@ output {
   cursor: pointer;
   font-weight: 600;
 }
+/* Undo last move: puts a book back where it was before its latest status change */
+.btn.undo {
+  border-style: dashed;
+}
+.btn.undo::before {
+  content: "↶ ";
+}
+.fields .rev:empty {
+  display: none;
+}
