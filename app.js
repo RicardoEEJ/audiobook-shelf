@@ -617,10 +617,71 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
   document.getElementById("root").innerHTML = SKELETON;
 
   // Drag and drop (pyramid spines and the Up next queue)
+  // Nothing is redrawn: the dragged book (faded) is moved in the page itself while the other books
+  // slide aside (FLIP: note where everything is, move the book, then animate each one from its old
+  // spot to its new one). Dropping it back where it started saves nothing and redraws nothing.
   let drag = null,
     justDragged = false;
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Where an element sits in the layout, ignoring any slide animation still running on it.
+  function restRect(el) {
+    const r = el.getBoundingClientRect(),
+      t = getComputedStyle(el).transform,
+      m = t && t !== "none" ? new DOMMatrixReadOnly(t) : null;
+    return m
+      ? { left: r.left - m.m41, top: r.top - m.m42, width: r.width, height: r.height }
+      : r;
+  }
+  function slideEls(d) {
+    return d.it.tagName === "LI"
+      ? [...document.querySelectorAll("#main .q > li")]
+      : [...document.querySelectorAll("#main .pyr .spine,#main .pyr .tl,#main .pyr .empty,#main .pyr .plank")];
+  }
+  function shift(d, mutate) {
+    if (calm()) return mutate();
+    const els = slideEls(d),
+      before = els.map((e) => e.getBoundingClientRect());
+    mutate();
+    for (const e of els) {
+      e.style.transition = "none";
+      e.style.transform = "";
+    }
+    const after = els.map((e) => e.getBoundingClientRect());
+    const moved = [];
+    els.forEach((e, i) => {
+      const a = before[i],
+        b = after[i];
+      if (!a.width || !b.width || !e.isConnected) return;
+      const dx = a.left - b.left,
+        dy = a.top - b.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      e.style.transform = `translate(${dx}px,${dy}px)`;
+      moved.push(e);
+    });
+    if (!moved.length) return;
+    void document.body.offsetHeight;
+    for (const e of moved) {
+      e.style.transition = "transform .2s ease";
+      e.style.transform = "";
+    }
+  }
+  function ensureEmpties() {
+    for (const s of document.querySelectorAll("#main .stk[data-tier]"))
+      if (!s.querySelector(".empty")) {
+        const e = document.createElement("div");
+        e.className = "empty";
+        e.textContent =
+          s.dataset.tier === "0" ? "Nothing here" : "Open a book and move it up here";
+        s.prepend(e);
+      }
+  }
   function startDrag(d, x, y) {
     d.on = true;
+    if (d.it.tagName !== "LI") {
+      // the entrance animation would replay each time a spine is moved in the page
+      for (const s of document.querySelectorAll("#main .spine")) s.style.animation = "none";
+      ensureEmpties();
+    }
     const r = d.it.getBoundingClientRect();
     d.ox = x - r.left;
     d.oy = y - r.top;
@@ -630,7 +691,9 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     w.classList.add("ghostw");
     w.removeAttribute("data-tier");
     w.style.width = r.width + "px";
-    w.appendChild(d.it.cloneNode(true));
+    const c = d.it.cloneNode(true);
+    c.style.transform = c.style.transition = "";
+    w.appendChild(c);
     document.body.appendChild(w);
     d.g = w;
     d.it.classList.add("dragging");
@@ -641,7 +704,9 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     moveDrag(d, x, y);
   }
   function moveDrag(d, x, y) {
-    d.g.style.transform = `translate(${x - d.ox}px,${y - d.oy}px)`;
+    d.gx = x - d.ox;
+    d.gy = y - d.oy;
+    d.g.style.transform = `translate(${d.gx}px,${d.gy}px)`;
     if (y < 70) window.scrollBy(0, -14);
     else if (y > innerHeight - 70) window.scrollBy(0, 14);
     let box;
@@ -661,13 +726,44 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     const kids = [...box.children].filter(
       (c) => c !== d.it && !c.classList.contains("empty"),
     );
+    // compare with where books will rest, not where they are mid-slide, so they don't flicker back
     const ref =
       kids.find((c) => {
-        const r = c.getBoundingClientRect();
+        const r = restRect(c);
         return y < r.top + r.height / 2;
       }) || null;
     if (d.it.parentElement === box && d.it.nextElementSibling === ref) return;
-    box.insertBefore(d.it, ref);
+    shift(d, () => box.insertBefore(d.it, ref));
+    if (d.it.tagName !== "LI") refreshAfterDrop(d); // live tier counts
+  }
+  // The floating copy glides into the book's slot, then the book shows again.
+  function land(d) {
+    const g = d.g,
+      it = d.it;
+    const done = () => {
+      g.remove();
+      it.classList.remove("dragging");
+    };
+    if (calm()) return done();
+    const r = restRect(it);
+    g.style.transition = "transform .18s ease";
+    g.style.transform = `translate(${r.left}px,${r.top}px)`;
+    g.style.width = r.width + "px";
+    setTimeout(done, 190);
+  }
+  function refreshAfterDrop(d) {
+    if (d.it.tagName === "LI") {
+      const lis = [...document.querySelectorAll("#main .q > li[data-id]")];
+      lis.forEach((li, i) => {
+        li.querySelector(".qn").textContent = i + 1;
+        li.querySelector("[data-up]").disabled = i === 0;
+        li.querySelector("[data-down]").disabled = i === lis.length - 1;
+      });
+    } else
+      for (const s of document.querySelectorAll("#main .stk[data-tier]")) {
+        const n = s.parentElement.querySelector(".tl span");
+        if (n) n.textContent = s.querySelectorAll(".spine").length;
+      }
   }
   function endDrag(cancel) {
     const d = drag;
@@ -675,20 +771,19 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     if (!d) return;
     clearTimeout(d.t);
     if (!d.on) return;
-    d.g.remove();
-    d.it.classList.remove("dragging");
     document.body.classList.remove("is-drag");
     justDragged = true;
     setTimeout(() => {
       justDragged = false;
     }, 80);
-    if (
-      cancel ||
-      (d.it.parentElement === d.p0 && d.it.nextElementSibling === d.n0)
-    ) {
-      renderMain();
-      return;
+    const same = () =>
+      d.it.parentElement === d.p0 && d.it.nextElementSibling === d.n0;
+    if (cancel && !same()) {
+      shift(d, () => d.p0.insertBefore(d.it, d.n0));
+      refreshAfterDrop(d);
     }
+    land(d);
+    if (cancel || same()) return; // back where it started: nothing to save or redraw
     bk();
     if (d.it.tagName === "LI") {
       [...d.it.parentElement.querySelectorAll("li[data-id]")].forEach(
@@ -705,7 +800,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       });
     }
     changed();
-    renderMain();
+    refreshAfterDrop(d);
     toast(
       d.it.tagName === "LI"
         ? "Queue reordered"
