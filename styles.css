@@ -244,6 +244,20 @@ h2 {
     sans-serif;
   white-space: nowrap;
 }
+/* Re-listen count on a pyramid spine (×2, ×3...); outlined while the book is playing again */
+.sx {
+  background: color-mix(in srgb, var(--f) 22%, transparent);
+  color: var(--f);
+  border-radius: 99px;
+  padding: 4px 7px;
+  font:
+    700 12px/1 Inter,
+    sans-serif;
+  white-space: nowrap;
+}
+.sx.now {
+  box-shadow: inset 0 0 0 1.5px var(--f);
+}
 @container (max-width:300px) {
   .sa {
     display: none;

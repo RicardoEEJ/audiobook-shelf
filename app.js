@@ -63,7 +63,22 @@
       .reverse();
     b.lastRead = b.listens[0] || "";
   }
-  const migrate = () => S.books.forEach(syncListens);
+  // Re-listens: a book from the pyramid that goes back to Listening now keeps its spot there.
+  // b.relisten marks it as playing again; b.relistens counts how many times it was re-listened.
+  // A book that was moved out of the pyramid into Listening now before this existed (it still
+  // has its tier) is put back on load.
+  function syncRelisten(b) {
+    if (b.status === "listening" && b.tier != null && !b.relisten) {
+      b.relisten = true;
+      b.relistens = Math.max(b.relistens || 0, 1);
+    }
+    if (b.status !== "listening" && b.relisten) delete b.relisten;
+  }
+  const migrate = () =>
+    S.books.forEach((b) => {
+      syncListens(b);
+      syncRelisten(b);
+    });
   migrate();
 
   let view = "pyramid",
@@ -108,6 +123,23 @@
           (y.score || 0) - (x.score || 0) ||
           x.title.localeCompare(y.title),
       );
+  const inPyr = (b) => b.status === "read" || !!b.relisten;
+  // Times listened, first listen included: the counter, or the listening log if it holds more.
+  const timesListened = (b) =>
+    Math.max((b.relistens || 0) + 1, b.listens.length + (b.relisten ? 1 : 0));
+  // Moves a book to Listening now. One that comes from the pyramid (directly, or through
+  // "Listen again" in Next in line) stays in the pyramid and adds one to its re-listen count.
+  function startListening(b) {
+    const fromPyr =
+      b.status === "read" || (b.status === "next" && b.prev?.status === "read");
+    b.status = "listening";
+    if (fromPyr && !b.relisten) {
+      if (b.prev?.status === "read" && b.prev.tier != null) b.tier = b.prev.tier;
+      b.tier = b.tier ?? 4;
+      b.relisten = true;
+      b.relistens = (b.relistens || 0) + 1;
+    }
+  }
   const queue = () =>
     S.books
       .filter((b) => b.status === "next")
@@ -122,10 +154,17 @@
 
   function spine(b, i) {
     const h = hash(b.id);
-    return `<button class="spine" data-open="${b.id}" style="${sty(b)};width:${91 + (h % 10)}%;left:${((h >> 4) % 9) - 4}px;animation-delay:${i * 40}ms"><span class="st">${esc(b.title)}</span><span class="sa">${esc(b.author.split(" ").slice(-1)[0])}</span>${b.score ? `<span class="ss">${fmtS(b.score)}</span>` : ""}</button>`;
+    return `<button class="spine" data-open="${b.id}" style="${sty(b)};width:${91 + (h % 10)}%;left:${((h >> 4) % 9) - 4}px;animation-delay:${i * 40}ms"><span class="st">${esc(b.title)}</span><span class="sa">${esc(b.author.split(" ").slice(-1)[0])}</span>${spineCount(b)}${b.score ? `<span class="ss">${fmtS(b.score)}</span>` : ""}</button>`;
+  }
+  function spineCount(b) {
+    const n = timesListened(b);
+    if (n < 2) return "";
+    const tip = `Listened ${n} times${b.relisten ? ", listening again now" : ""}`;
+    return `<span class="sx${b.relisten ? " now" : ""}" title="${tip}" aria-label="${tip}">×${n}</span>`;
   }
   function stats() {
-    const n = (s) => S.books.filter((b) => b.status === s).length;
+    const n = (s) =>
+      S.books.filter((b) => (s === "read" ? inPyr(b) : b.status === s)).length;
     $("#stats").innerHTML = [
       ["read", "Read"],
       ["listening", "Listening"],
@@ -137,7 +176,7 @@
   }
 
   function vPyramid() {
-    const read = S.books.filter((b) => b.status === "read");
+    const read = S.books.filter(inPyr);
     let i = 0;
     const tiers = TIERS.map((T) => {
       const bs = byRank(read.filter((b) => b.tier === T.t));
@@ -161,7 +200,14 @@
   const backName = (h) =>
     h.status === "read" ? (h.tier === 0 ? TN[0] : "Read") : BACK[h.status];
   function snapStatus(b, extra) {
-    const h = { status: b.status, tier: b.tier ?? null, at: Date.now(), ...extra };
+    const h = {
+      status: b.status,
+      tier: b.tier ?? null,
+      relisten: !!b.relisten,
+      relistens: b.relistens || 0,
+      at: Date.now(),
+      ...extra,
+    };
     if (b.status === "next") h.pos = queue().findIndex((x) => x.id === b.id);
     if (b.prev) h.prev = JSON.parse(JSON.stringify(b.prev));
     b.hist = [...(b.hist || []), h].slice(-HIST_MAX);
@@ -182,6 +228,12 @@
     const qu = queue().filter((x) => x.id !== b.id);
     b.status = h.status;
     b.tier = h.tier;
+    if ("relisten" in h) {
+      if (h.relisten) b.relisten = true;
+      else delete b.relisten;
+      if (h.relistens) b.relistens = h.relistens;
+      else delete b.relistens;
+    } else if (h.status !== "listening") delete b.relisten;
     if (h.prev) b.prev = JSON.parse(JSON.stringify(h.prev));
     else delete b.prev;
     if (h.month) {
@@ -250,7 +302,7 @@
             .includes(t),
       );
     const tv = (b) =>
-      b.status !== "read" ? 9 : b.tier === 0 ? 8 : b.tier || 7;
+      !inPyr(b) ? 9 : b.tier === 0 ? 8 : b.tier || 7;
     bs =
       sort === "title"
         ? bs.sort((a, b) => a.title.localeCompare(b.title))
@@ -267,7 +319,7 @@
       bs
         .map(
           (b) =>
-            `<button class="card" data-open="${b.id}"><div class="cover" style="${sty(b)}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author)}</span></div><div class="cm"><span class="pill">${b.status === "read" ? TN[b.tier ?? 4] : ST[b.status]}</span><span>${b.score ? `<span class="star">★ ${fmtS(b.score)}</span> · ` : ""}${b.lastRead ? "Last: " + fmtM(b.lastRead) + (b.listens.length > 1 ? ` · ${b.listens.length}×` : "") : b.status === "read" ? "Add when you listened" : ""}</span></div></button>`,
+            `<button class="card" data-open="${b.id}"><div class="cover" style="${sty(b)}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author)}</span></div><div class="cm"><span class="pill">${b.relisten ? "Listening again" : b.status === "read" ? TN[b.tier ?? 4] : ST[b.status]}</span><span>${b.score ? `<span class="star">★ ${fmtS(b.score)}</span> · ` : ""}${b.lastRead ? "Last: " + fmtM(b.lastRead) + (timesListened(b) > 1 ? ` · ${timesListened(b)}×` : "") : timesListened(b) > 1 ? `${timesListened(b)}×` : b.status === "read" ? "Add when you listened" : ""}</span></div></button>`,
         )
         .join("") || '<p class="mut">No books match.</p>';
   }
@@ -593,7 +645,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     openId = id;
     $("#dlg").innerHTML =
       `<div class="ov" data-close></div><div class="panel" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="phead">${mini(b)}<div><h2 id="dt">${esc(b.title)}</h2><p class="mut" id="da">${esc(b.author)}${b.year ? " · " + esc(b.year) : ""}</p>${b.es ? `<p>Spanish: <i>${esc(b.es)}</i></p>` : ""}</div><button class="x" data-close aria-label="Close">×</button></div>
-<div class="fields"><label>Status<select id="f-status">${opt(Object.entries(ST), b.status)}</select></label><label id="tierL" ${b.status === "read" ? "" : "hidden"}>Pyramid tier<select id="f-tier">${opt(
+<div class="fields"><label>Status<select id="f-status">${opt(Object.entries(ST), b.status)}</select></label><label id="tierL" ${inPyr(b) ? "" : "hidden"}>Pyramid tier<select id="f-tier">${opt(
         [
           [1, TN[1]],
           [2, TN[2]],
@@ -615,7 +667,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     if (openId !== b.id) return;
     $("#f-status").value = b.status;
     $("#f-tier").value = b.tier ?? 4;
-    $("#tierL").hidden = b.status !== "read";
+    $("#tierL").hidden = !inPyr(b);
     $("#rev").innerHTML = revertHtml(b);
     renderLog();
   }
@@ -957,22 +1009,34 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       const b = byId(d.finish);
       bk();
       snapStatus(b, b.listens.includes(thisMonth()) ? {} : { month: thisMonth() });
+      const again = b.relisten;
       Object.assign(b, { status: "read", tier: b.tier ?? 4 });
+      delete b.relisten;
       b.listens.push(thisMonth());
       syncListens(b);
       delete b.prev;
       changed();
       renderMain();
       openBook(b.id);
-      toast("Finished! Give it a score and pick its tier.", true);
+      toast(
+        again
+          ? `Finished again (×${timesListened(b)}). It keeps its spot; change the score or tier if it moved you differently this time.`
+          : "Finished! Give it a score and pick its tier.",
+        true,
+      );
     } else if (d.start) {
       const b = byId(d.start);
       bk();
       snapStatus(b);
-      b.status = "listening";
+      startListening(b);
       changed();
       renderMain();
-      toast(`Now listening: ${b.title}`, true);
+      toast(
+        b.relisten
+          ? `Listening again: ${b.title} (×${timesListened(b)}). It stays in your pyramid.`
+          : `Now listening: ${b.title}`,
+        true,
+      );
     } else if (d.queue) {
       const b = byId(d.queue);
       bk();
@@ -1154,10 +1218,14 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         .filter(Boolean);
     else if (k === "status") {
       snapStatus(b);
-      b.status = t.value;
+      if (t.value === "listening") startListening(b);
+      else {
+        b.status = t.value;
+        delete b.relisten;
+      }
       if (b.status === "read" && b.tier == null) b.tier = 4;
       if (b.status === "next") b.order = maxOrder() + 1;
-      $("#tierL").hidden = b.status !== "read";
+      $("#tierL").hidden = !inPyr(b);
       $("#rev").innerHTML = revertHtml(b);
     } else {
       b[k] = t.value;
