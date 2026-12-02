@@ -233,7 +233,7 @@
   function nice(err) {
     const m = (err && err.message) || String(err);
     if (/invalid login credentials/i.test(m))
-      return "Wrong email or password. If you first signed in with an email link, you don't have a password yet: tap Forgot password? to set one.";
+      return "Wrong email or password, or this email has no account yet. New here? Tap Create account above. Forgot your password? Tap Forgot password?";
     if (/email not confirmed/i.test(m)) return "Confirm your email first: open the link Supabase sent you, then sign in here.";
     if (/already registered|already exists/i.test(m)) return "That email already has an account. Sign in instead, or tap Forgot password? to set a new password.";
     if (/rate limit|too many/i.test(m)) return "Supabase is limiting emails right now. Wait 15–20 minutes and try again.";
