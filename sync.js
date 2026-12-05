@@ -87,6 +87,8 @@
       const base = last(a) === last(b) ? (lNew ? a : b) : last(a) > last(b) ? a : b;
       out.quiz[id] = { ...JSON.parse(JSON.stringify(base)), history: [...seen.values()].sort((x, y) => (x.at || 0) - (y.at || 0)) };
     });
+    // Covers are filled in without counting as an edit (covers.js), so keep the ones the older copy found
+    if (window.ShelfCovers) window.ShelfCovers.keepCovers(out, older);
     out.savedAt = Math.max(local.savedAt || 0, remote.savedAt || 0);
     if (added) out.savedAt = Math.max(out.savedAt + 1, Date.now()); // so the other devices take the added books
     return out;
