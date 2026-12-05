@@ -1229,6 +1229,7 @@ output {
 .btn.sync[data-state="ok"]::before {
   background: #2e9d63;
 }
+.btn.sync[data-state="checking"]::before,
 .btn.sync[data-state="syncing"]::before,
 .btn.sync[data-state="offline"]::before,
 .btn.sync[data-state="sent"]::before {
