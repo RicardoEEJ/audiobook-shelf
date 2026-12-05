@@ -51,7 +51,8 @@
   );
   try {
     const L = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
-    if (L && L.books && L.savedAt > (S.savedAt || 0)) S = L;
+    // ">=": covers are filled in without changing savedAt, so an equal copy may still hold them
+    if (L && L.books && L.savedAt >= (S.savedAt || 0)) S = L;
   } catch (e) {}
 
   // Listening log: b.listens holds every month a book was listened to (newest first).
@@ -149,8 +150,17 @@
     const [c, f] = cloth(b);
     return `--c:${c};--f:${f}`;
   };
+  // The real cover sits on top of the cloth cover; if the image can't load it removes itself
+  // and the cloth cover (title and author) shows again.
+  const C = window.ShelfCovers;
+  // On the wide shelf cards the whole cover shows on a blurred copy of itself, instead of being cut.
+  const coverImg = (b) => {
+    if (!(b.cover && C && C.okUrl(b.cover))) return "";
+    const src = `src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer"`;
+    return `<span class="cimg"><img class="cbg" ${src}><img class="cfg" ${src} onerror="this.parentNode.remove()"></span>`;
+  };
   const mini = (b) =>
-    `<div class="mini" style="${sty(b)}" aria-hidden="true">${esc(b.title)}</div>`;
+    `<div class="mini" data-cov="${b.id}" style="${sty(b)}" aria-hidden="true">${esc(b.title)}${coverImg(b)}</div>`;
 
   function spine(b, i) {
     const h = hash(b.id);
@@ -319,7 +329,7 @@
       bs
         .map(
           (b) =>
-            `<button class="card" data-open="${b.id}"><div class="cover" style="${sty(b)}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author)}</span></div><div class="cm"><span class="pill">${b.relisten ? "Listening again" : b.status === "read" ? TN[b.tier ?? 4] : ST[b.status]}</span><span>${b.score ? `<span class="star">★ ${fmtS(b.score)}</span> · ` : ""}${b.lastRead ? "Last: " + fmtM(b.lastRead) + (timesListened(b) > 1 ? ` · ${timesListened(b)}×` : "") : timesListened(b) > 1 ? `${timesListened(b)}×` : b.status === "read" ? "Add when you listened" : ""}</span></div></button>`,
+            `<button class="card" data-open="${b.id}"><div class="cover" data-cov="${b.id}" style="${sty(b)}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc(b.author)}</span>${coverImg(b)}</div><div class="cm"><span class="pill">${b.relisten ? "Listening again" : b.status === "read" ? TN[b.tier ?? 4] : ST[b.status]}</span><span>${b.score ? `<span class="star">★ ${fmtS(b.score)}</span> · ` : ""}${b.lastRead ? "Last: " + fmtM(b.lastRead) + (timesListened(b) > 1 ? ` · ${timesListened(b)}×` : "") : timesListened(b) > 1 ? `${timesListened(b)}×` : b.status === "read" ? "Add when you listened" : ""}</span></div></button>`,
         )
         .join("") || '<p class="mut">No books match.</p>';
   }
@@ -658,7 +668,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
 <label>My score <output id="so">${b.score ? fmtS(b.score) + " / 10" : "Not rated"}</output><input type="range" id="f-score" min="0" max="10" step="0.5" value="${b.score || 0}"></label><div class="wide log" id="log">${logHtml(b)}</div>
 <label class="wide">Version (the one I use or recommend)<textarea id="f-version" rows="2">${esc(b.version)}</textarea></label><label class="wide">My notes<textarea id="f-notes" rows="3" placeholder="Quotes, takeaways, what I want to apply">${esc(b.notes)}</textarea></label></div>
 <section class="about">${b.summary ? `<p>${esc(b.summary)}</p>` : ""}${b.ideas.length ? `<h3>Key ideas</h3><ul>${b.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${b.why ? `<h3>How it fits my list</h3><p>${esc(b.why)}</p>` : ""}</section>
-<details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
+<details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Cover image link<input id="f-cover" type="url" value="${esc(b.cover || "")}" placeholder="${b.coverFor && b.coverFor !== "own" ? "No cover found. Paste an image link" : "Looked up when you close this panel, or paste an image link"}"><span class="mut small">Found automatically from the title and author. Paste your own link to replace it, or clear it to look it up again.</span></label><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
 <div class="pfoot"><button class="btn danger" id="del">Delete book</button><button class="btn pri" data-close>Done</button></div></div>`;
     $("#dlg .x").focus();
   }
@@ -676,6 +686,54 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     openId = null;
     $("#dlg").innerHTML = "";
     renderMain();
+    fillCovers();
+  }
+
+  // Covers: look up the ones still missing, one book at a time (books already on the shelf get
+  // theirs the first time the page opens). A found cover is saved and synced, but it does not count
+  // as an edit (savedAt stays the same), so a device with an older shelf can't overwrite newer
+  // edits from another device just because it found covers; the sync merge keeps them (covers.js).
+  let coverBusy = false,
+    coverRetry = null;
+  async function fillCovers() {
+    if (coverBusy || !C) return;
+    coverBusy = true;
+    try {
+      for (;;) {
+        // the open book is skipped while its title may still be changing
+        const b = S.books.find((x) => x.id !== openId && C.needs(x));
+        if (!b) break;
+        const id = b.id,
+          k = C.key(b);
+        let url;
+        try {
+          url = await C.find({ title: b.title, author: b.author });
+        } catch (e) {
+          // offline or the services did not answer: try again later, don't record "no cover"
+          clearTimeout(coverRetry);
+          coverRetry = setTimeout(fillCovers, 5 * 60 * 1000);
+          break;
+        }
+        const cur = byId(id); // the shelf may have been replaced by a sync meanwhile
+        if (!cur || C.key(cur) !== k || !C.needs(cur)) continue;
+        cur.cover = url;
+        cur.coverFor = k;
+        store();
+        window.ShelfSync?.changed();
+        showCover(cur);
+        await new Promise((r) => setTimeout(r, 250)); // be gentle with the free services
+      }
+    } finally {
+      coverBusy = false;
+    }
+  }
+  // Put the new cover on every place the book is drawn, without redrawing the page
+  // (a redraw would interrupt a drag or the quiz).
+  function showCover(b) {
+    for (const el of document.querySelectorAll(`[data-cov="${b.id}"]`)) {
+      el.querySelector(".cimg")?.remove();
+      el.insertAdjacentHTML("beforeend", coverImg(b));
+    }
   }
 
   // Saving: every change goes to localStorage at once (offline copy), then sync.js uploads it to
@@ -704,6 +762,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       qz = null;
       changed();
       renderMain();
+      fillCovers();
       toast("Backup loaded", true);
     } catch (x) {
       toast("That backup could not be read");
@@ -1211,6 +1270,18 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       b.score = +t.value;
       $("#so").textContent = b.score ? fmtS(b.score) + " / 10" : "Not rated";
     } else if (k === "tier") b.tier = +t.value;
+    else if (k === "cover") {
+      const u = t.value.trim();
+      if (!u) {
+        // "" (not deleted): look it up again, and a sync must not bring back the cleared link
+        b.cover = "";
+        b.coverFor = "";
+      } else if (C && C.okUrl(u)) {
+        b.cover = u;
+        b.coverFor = "own";
+      } else return;
+      showCover(b);
+    }
     else if (k === "ideas")
       b.ideas = t.value
         .split("\n")
@@ -1261,6 +1332,8 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
   }
   setView(v0);
   if (!window.ShelfSync) sv("Saved in this browser");
+  fillCovers();
+  addEventListener("online", fillCovers);
 
   // Cloud sync (sync.js): it reads the shelf, and swaps in the merged shelf from other devices.
   window.ShelfSync?.start({
@@ -1275,6 +1348,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         $("#dlg").innerHTML = "";
       }
       store();
+      setTimeout(fillCovers, 0); // books that came from another device may still need a cover
       if (openId) return; // don't redraw under an open book panel; the next change will
       if (!(qz && !qz.done)) renderMain();
     },
