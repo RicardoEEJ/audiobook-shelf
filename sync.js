@@ -45,7 +45,9 @@
 
   let app = null, // set by app.js: { get(), replace(state), initial() }
     user = null,
-    state = ON ? "out" : CFG.url && CFG.key ? "offline" : "off", // off | out | sent | syncing | ok | offline | error
+    // "checking": a saved sign-in exists and is being restored (renewing it after an hour away takes a network trip).
+    // Show that instead of the sign-in form, so nobody signs in again while it is already on its way.
+    state = ON ? (get("shelf-auth") ? "checking" : "out") : CFG.url && CFG.key ? "offline" : "off", // off | checking | out | sent | syncing | ok | offline | error
     detail = !ON && CFG.url && CFG.key ? "The sync library did not load (no internet?). Reload the page when you are back online." : "",
     lastOk = 0,
     pending = false,
@@ -156,6 +158,7 @@
   // ---------- Status + panel ----------
   const LABEL = {
     off: "Sync not set up",
+    checking: "Signing you in…",
     out: "Sync: sign in",
     sent: "Sync: check your email",
     syncing: "Syncing…",
@@ -170,6 +173,7 @@
     let t;
     if (state === "off") t = "Saved on this device only (database not set up)";
     else if (!sb) t = "Saved on this device only (the database library did not load; reload when online)";
+    else if (!user && state === "checking") t = "Saved on this device. Signing you back in…";
     else if (!user) t = "Saved on this device only. Sign in to save to your database";
     else if (state === "offline") t = "Offline: saved on this device, goes to your database when back online";
     else if (state === "error") t = "Saved on this device. Could not reach your database, will retry";
@@ -196,6 +200,8 @@
     let body;
     if (state === "off")
       body = `<p>Sync is not set up yet, so this shelf is saved only in this browser.</p><p>To sync between your devices, create a free Supabase project and put its URL and key in <code>supabase-config.js</code>. The steps are in <code>SUPABASE_SETUP.md</code> in the repository.</p>`;
+    else if (!user && state === "checking")
+      body = `<p>Signing you back in with your saved login…</p>`;
     else if (!user) {
       const email = esc(sentTo || get("shelf-sync-email") || "");
       const tabs = `<div class="stabs" role="tablist"><button class="chip" data-mode="in" aria-pressed="${mode === "in"}">Sign in</button><button class="chip" data-mode="up" aria-pressed="${mode === "up"}">Create account</button></div>`;
@@ -344,8 +350,13 @@
           const { error } = await sb.auth.setSession(linkTokens);
           if (error) set("out", "That sign-in link did not work: " + error.message);
         } else if (linkError) set("out", "That sign-in link did not work: " + linkError);
-        const { data } = await sb.auth.getSession();
-        if (!data.session && state !== "out") set("out");
+        let session = null;
+        try {
+          session = (await sb.auth.getSession()).data.session;
+        } catch (e) {
+          console.warn("[sync]", e);
+        }
+        if (!session && state !== "out") set("out");
       })();
       addEventListener("online", () => later(500));
       addEventListener("offline", () => user && set("offline"));
