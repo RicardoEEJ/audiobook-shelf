@@ -222,7 +222,7 @@
     else
       body = `<p>Signed in as <b>${esc(user.email)}</b>.</p><p>${esc(LABEL[state])}${lastOk ? ` · last synced ${ago(lastOk)}` : ""}</p>${detail ? `<p class="${state === "error" ? "serr" : "sok"}">${esc(detail)}</p>` : ""}
 <div class="row"><button class="btn pri" id="s-now">Sync now</button><button class="btn" id="s-out">Sign out</button></div>
-<p class="mut">Signing out keeps a copy of your shelf in this browser.</p>
+<p class="mut">Signing out only signs out this device and keeps a copy of your shelf in this browser.</p>
 <details class="spass"><summary>Set or change password</summary><form id="s-form" data-act="setpass"><label class="sfield">New password (at least 6 characters)<input class="inp" id="s-pass" type="password" minlength="6" required autocomplete="new-password"></label><div class="row"><button class="btn" type="submit">Save password</button></div></form></details>`;
     $("#syncdlg").innerHTML = `<div class="ov" data-sclose></div><div class="panel spanel" role="dialog" aria-modal="true" aria-labelledby="st"><div class="shead"><h2 id="st">Sync your devices</h2><button class="x" data-sclose aria-label="Close">×</button></div>${body}
 <h3>Backup file</h3><p class="mut">A copy of everything (books, quiz results, review dates) you can keep or move by hand.</p><div class="row"><button class="btn" id="s-dl">Download backup</button><label class="btn sfile">Load backup file<input type="file" id="s-file" accept=".json,application/json" hidden></label></div></div>`;
@@ -301,7 +301,7 @@
     }
     else if (el.id === "s-now") syncNow();
     else if (el.id === "s-out") {
-      await sb.auth.signOut();
+      await sb.auth.signOut({ scope: "local" }); // only this device: the default ("global") would sign out every other device too
       user = null;
       set("out", "");
     } else if (el.id === "s-dl") {
