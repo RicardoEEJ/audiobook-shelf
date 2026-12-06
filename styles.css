@@ -607,6 +607,12 @@ h2 {
   font-weight: 600;
   color: var(--mut);
 }
+/* "display: flex" above would otherwise beat the hidden attribute, so the Pyramid tier field
+   showed on books that are not in the pyramid (Later, Up next...) and picking a tier there did
+   nothing visible. Anything marked hidden stays hidden. */
+[hidden] {
+  display: none !important;
+}
 .fields .wide,
 .edt .wide {
   grid-column: 1/-1;
@@ -1296,4 +1302,18 @@ output {
   display: block;
   margin-top: 4px;
   font-weight: 400;
+}
+
+/* "Have you read this book?" in the book panel (rating a book that is not in the pyramid) */
+.fields .ask:empty {
+  display: none;
+}
+.fields .ask {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.fields .ask p {
+  margin: 0 0 10px;
 }
