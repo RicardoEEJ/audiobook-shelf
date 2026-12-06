@@ -1317,3 +1317,67 @@ output {
 .fields .ask p {
   margin: 0 0 10px;
 }
+
+/* "Times read" stepper in the book panel */
+.log .times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.log .times span {
+  flex: 1;
+}
+.log .times .btn {
+  width: 36px;
+  padding: 0;
+  font-size: 18px;
+}
+.log .times b {
+  min-width: 2.5em;
+  text-align: center;
+  font-size: 16px;
+}
+
+/* Last-modified dates under the title in the book panel */
+.phead .dates {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+/* Cover picker in Edit details */
+.cpick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cpick .clab {
+  font-size: 13px;
+  font-weight: 600;
+}
+.cpick .crow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cpick .cprev {
+  width: 110px;
+  height: 160px;
+  flex: none;
+  padding: 10px 8px 8px 14px;
+}
+.cpick .cprev .ct {
+  font-size: 14px;
+}
+.cpick .carr {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 99px;
+  font-size: 24px;
+  line-height: 1;
+}
+.cpick .carr:disabled {
+  opacity: 0.4;
+}
