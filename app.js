@@ -104,6 +104,22 @@
       year: "numeric",
     });
   };
+  // Last-modified dates: b.addedAt (book added), b.scoredAt (stars last changed), and the newest
+  // test in S.quiz. Books added before these were saved have no addedAt / scoredAt.
+  const fmtDay = (t) =>
+    new Date(t).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
+  const lastTest = (b) => Math.max(0, ...((S.quiz?.[b.id]?.history) || []).map((x) => x.at || 0));
+  const lastChange = (b) => Math.max(b.addedAt || 0, b.scoredAt || 0, lastTest(b));
+  function datesHtml(b) {
+    const t = lastTest(b);
+    return [
+      b.addedAt ? `Added ${fmtDay(b.addedAt)}` : "Added: not recorded",
+      b.scoredAt ? `Stars changed ${fmtDay(b.scoredAt)}` : b.score ? "Stars changed: not recorded" : "",
+      t ? `Last test ${fmtDay(t)}` : "No tests yet",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const thisMonth = () => {
     const d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
@@ -128,6 +144,12 @@
   // Times listened, first listen included: the counter, or the listening log if it holds more.
   const timesListened = (b) =>
     Math.max((b.relistens || 0) + 1, b.listens.length + (b.relisten ? 1 : 0));
+  // "Times read" stepper in the book panel: sets the counter so the book shows n reads. It can't
+  // go below the listening log (each logged month is one read).
+  const minTimes = (b) => Math.max(1, b.listens.length + (b.relisten ? 1 : 0));
+  function setTimes(b, n) {
+    b.relistens = Math.max(n, minTimes(b)) - 1;
+  }
   // Moves a book to Listening now. One that comes from the pyramid (directly, or through
   // "Listen again" in Next in line) stays in the pyramid and adds one to its re-listen count.
   function startListening(b) {
@@ -288,7 +310,7 @@
       ["later", "Later"],
       ["dnf", "Didn't work"],
     ];
-    return `<h2>The whole shelf</h2><div class="ctrl">${f.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${filter === k}">${l}</button>`).join("")}<input class="inp" id="q" type="search" placeholder="Search title, author or idea" value="${esc(q)}" aria-label="Search"><select class="inp" id="sort" aria-label="Sort"><option value="score">Sort: my score</option><option value="title">Sort: title</option><option value="last">Sort: last listened</option><option value="tier">Sort: pyramid tier</option></select></div><div class="grid" id="list"></div>`;
+    return `<h2>The whole shelf</h2><div class="ctrl">${f.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${filter === k}">${l}</button>`).join("")}<input class="inp" id="q" type="search" placeholder="Search title, author or idea" value="${esc(q)}" aria-label="Search"><select class="inp" id="sort" aria-label="Sort"><option value="score">Sort: my score</option><option value="title">Sort: title</option><option value="last">Sort: last listened</option><option value="tier">Sort: pyramid tier</option><option value="recent">Sort: recently changed</option></select></div><div class="grid" id="list"></div>`;
   }
 
   function renderList() {
@@ -320,6 +342,8 @@
           ? bs.sort((a, b) =>
               (b.lastRead || "").localeCompare(a.lastRead || ""),
             )
+          : sort === "recent"
+            ? bs.sort((a, b) => lastChange(b) - lastChange(a) || a.title.localeCompare(b.title))
           : sort === "tier"
             ? bs.sort(
                 (a, b) => tv(a) - tv(b) || (b.score || 0) - (a.score || 0),
@@ -640,8 +664,13 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
   }
 
   function logHtml(b) {
-    const n = b.listens.length;
-    return `<div class="lh">Listening log<span>${n ? `Listened ${n}×` : "No dates yet"}</span></div><ul class="lg">${b.listens.map((m, i) => `<li>${fmtM(m)}<button class="lx" data-rmlisten="${i}" aria-label="Remove ${fmtM(m)}">×</button></li>`).join("")}</ul><div class="la"><input type="month" id="log-month" value="${thisMonth()}" max="${thisMonth()}" aria-label="Month listened"><button class="btn" id="addlisten">Add date</button></div>`;
+    const n = b.listens.length,
+      t = timesListened(b),
+      times =
+        inPyr(b) || n
+          ? `<div class="times"><span>Times read</span><button class="btn" data-times="-1" aria-label="One time less" ${t <= minTimes(b) ? "disabled" : ""}>−</button><b>${t}×</b><button class="btn" data-times="1" aria-label="One time more">+</button></div>`
+          : "";
+    return `${times}<div class="lh">Listening log<span>${n ? `${n} date${n > 1 ? "s" : ""}` : "No dates yet"}</span></div><ul class="lg">${b.listens.map((m, i) => `<li>${fmtM(m)}<button class="lx" data-rmlisten="${i}" aria-label="Remove ${fmtM(m)}">×</button></li>`).join("")}</ul><div class="la"><input type="month" id="log-month" value="${thisMonth()}" max="${thisMonth()}" aria-label="Month listened"><button class="btn" id="addlisten">Add date</button></div>`;
   }
   function renderLog() {
     const el = $("#log"),
@@ -656,12 +685,12 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     askNo = false;
     askTier = null;
     $("#dlg").innerHTML =
-      `<div class="ov" data-close></div><div class="panel" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="phead">${mini(b)}<div><h2 id="dt">${esc(b.title)}</h2><p class="mut" id="da">${esc(b.author)}${b.year ? " · " + esc(b.year) : ""}</p>${b.es ? `<p>Spanish: <i>${esc(b.es)}</i></p>` : ""}</div><button class="x" data-close aria-label="Close">×</button></div>
+      `<div class="ov" data-close></div><div class="panel" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="phead">${mini(b)}<div><h2 id="dt">${esc(b.title)}</h2><p class="mut" id="da">${esc(b.author)}${b.year ? " · " + esc(b.year) : ""}</p>${b.es ? `<p>Spanish: <i>${esc(b.es)}</i></p>` : ""}<p class="mut small dates" id="dd">${esc(datesHtml(b))}</p></div><button class="x" data-close aria-label="Close">×</button></div>
 <div class="fields"><label>Status<select id="f-status">${opt(Object.entries(ST), b.status)}</select></label><label id="tierL">Pyramid tier<select id="f-tier">${tierOpts(b)}</select></label><div class="wide ask" id="ask" role="group" aria-label="Have you read this book?"></div><div class="wide rev" id="rev">${revertHtml(b)}</div>
 <label>My score <output id="so">${b.score ? fmtS(b.score) + " / 10" : "Not rated"}</output><input type="range" id="f-score" min="0" max="10" step="0.5" value="${b.score || 0}"></label><div class="wide log" id="log">${logHtml(b)}</div>
 <label class="wide">Version (the one I use or recommend)<textarea id="f-version" rows="2">${esc(b.version)}</textarea></label><label class="wide">My notes<textarea id="f-notes" rows="3" placeholder="Quotes, takeaways, what I want to apply">${esc(b.notes)}</textarea></label></div>
 <section class="about">${b.summary ? `<p>${esc(b.summary)}</p>` : ""}${b.ideas.length ? `<h3>Key ideas</h3><ul>${b.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${b.why ? `<h3>How it fits my list</h3><p>${esc(b.why)}</p>` : ""}</section>
-<details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Cover image link<input id="f-cover" type="url" value="${esc(b.cover || "")}" placeholder="${b.coverFor && b.coverFor !== "own" ? "No cover found. Paste an image link" : "Looked up when you close this panel, or paste an image link"}"><span class="mut small">Found automatically from the title and author. Paste your own link to replace it, or clear it to look it up again.</span></label><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
+<details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Cover image link<input id="f-cover" type="url" value="${esc(b.cover || "")}" placeholder="${b.coverFor && b.coverFor !== "own" ? "No cover found. Paste an image link" : "Looked up when you close this panel, or paste an image link"}"><span class="mut small">Found automatically from the title and author. Paste your own link to replace it, or clear it to look it up again.</span></label><div class="wide cpick" id="cpick">${pickHtml(b)}</div><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
 <div class="pfoot"><button class="btn danger" id="del">Delete book</button><button class="btn pri" data-close>Done</button></div></div>`;
     $("#dlg .x").focus();
   }
@@ -712,6 +741,63 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     $("#rev").innerHTML = revertHtml(b);
     renderLog();
   }
+  // Cover picker (Edit details): the arrows flip through other covers for this title and author
+  // (covers.js options). The cover you stop on is saved as your own choice (coverFor "own"), so
+  // it is never replaced automatically.
+  let pick = null; // { id, key, list, i, busy, err } for the open book
+  function pickHtml(b) {
+    const p = pick && pick.id === b.id ? pick : null,
+      n = p ? p.list.length : 0;
+    const cap = !p
+      ? "Tap an arrow to see other covers"
+      : p.busy
+        ? "Looking for covers…"
+        : p.err
+          ? p.err
+          : !n || (n < 2 && p.i >= 0)
+            ? "No other covers found for this title and author"
+            : p.i < 0
+              ? `${n} cover${n > 1 ? "s" : ""} found. Tap an arrow to pick one`
+              : `Cover ${p.i + 1} of ${n}`;
+    const dis = p && p.busy ? "disabled" : "";
+    return `<span class="clab">Choose a cover</span><div class="crow"><button class="btn carr" data-cover="-1" aria-label="Previous cover" ${dis}>‹</button><div class="cover cprev" data-cov="${b.id}" style="${sty(b)}"><span class="ct">${esc(b.title)}</span>${coverImg(b)}</div><button class="btn carr" data-cover="1" aria-label="Next cover" ${dis}>›</button></div><p class="mut small" aria-live="polite">${esc(cap)}</p>`;
+  }
+  function renderPick() {
+    const el = $("#cpick"),
+      b = byId(openId);
+    if (el && b) el.innerHTML = pickHtml(b);
+  }
+  async function stepCover(dir) {
+    const b = byId(openId);
+    if (!b || !C || (pick && pick.busy)) return;
+    const k = C.key(b);
+    if (!pick || pick.id !== b.id || pick.key !== k || (!pick.list.length && !pick.busy)) {
+      const p = (pick = { id: b.id, key: k, list: [], i: -1, busy: true, err: "" });
+      renderPick();
+      try {
+        p.list = await C.options({ title: b.title, author: b.author, cover: b.cover });
+      } catch (e) {
+        p.err = "Couldn't reach the cover services. Try again when you're online.";
+      }
+      p.busy = false;
+      if (pick !== p) return;
+      const cur = byId(p.id);
+      p.i = cur ? p.list.indexOf(cur.cover) : -1;
+      if (openId !== p.id || !cur) return renderPick();
+    }
+    const n = pick.list.length;
+    if (n && !(n < 2 && pick.i >= 0)) {
+      pick.i = pick.i < 0 ? (dir > 0 ? 0 : n - 1) : (pick.i + dir + n) % n;
+      b.cover = pick.list[pick.i];
+      b.coverFor = "own";
+      const f = $("#f-cover");
+      if (f) f.value = b.cover;
+      showCover(b);
+      changed();
+    }
+    renderPick();
+  }
+
   function closeDlg() {
     if (!openId) return;
     openId = null;
@@ -1162,6 +1248,15 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         changed();
         renderMain();
       }
+    } else if (d.times) {
+      const b = byId(openId);
+      if (!b) return;
+      setTimes(b, timesListened(b) + +d.times);
+      changed();
+      renderLog();
+      renderMain();
+    } else if (d.cover) {
+      stepCover(+d.cover);
     } else if (el.id === "addlisten" || d.rmlisten) {
       const b = byId(openId);
       if (!b) return;
@@ -1182,6 +1277,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       S.books.push({
         id,
         title: "New book",
+        addedAt: Date.now(),
         author: "",
         year: "",
         es: "",
@@ -1269,6 +1365,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         S.books.push({
           id,
           title: "New book",
+        addedAt: Date.now(),
           author: "",
           year: "",
           es: "",
@@ -1301,6 +1398,8 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       k = t.id.slice(2);
     if (k === "score") {
       b.score = +t.value;
+      b.scoredAt = Date.now();
+      $("#dd").textContent = datesHtml(b);
       $("#so").textContent = b.score ? fmtS(b.score) + " / 10" : "Not rated";
     } else if (k === "tier") {
       // A book outside the pyramid: ask first, so a tier never sits on a book the pyramid hides
@@ -1318,6 +1417,10 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         b.coverFor = "own";
       } else return;
       showCover(b);
+      if (pick && pick.id === b.id) {
+        pick.i = pick.list.indexOf(b.cover);
+        renderPick();
+      }
     }
     else if (k === "ideas")
       b.ideas = t.value

@@ -64,6 +64,52 @@
     return "";
   }
 
+  // Several cover options for the cover picker in the book panel (up to "max" links, current
+  // cover first). Open Library gives one cover per edition of the best-matching work, plus the
+  // covers of the other search hits; Google Books adds its thumbnails. Throws only when every
+  // service failed to answer.
+  async function options(b, signal, max = 12) {
+    const out = [],
+      add = (u) => u && okUrl(u) && !out.includes(u) && out.length < max && out.push(u);
+    add(b.cover);
+    let failed = 0;
+    try {
+      const p = new URLSearchParams({ title: b.title, fields: "key,cover_i", limit: "5" });
+      if (norm(b.author)) p.set("author", b.author);
+      const d = await json("https://openlibrary.org/search.json?" + p, signal);
+      const docs = d.docs || [];
+      const ol = (id) => `https://covers.openlibrary.org/b/id/${id}-M.jpg`;
+      docs.forEach((x) => x.cover_i > 0 && add(ol(x.cover_i)));
+      const work = docs.find((x) => x.key);
+      if (work) {
+        try {
+          const e = await json(`https://openlibrary.org${work.key}/editions.json?limit=50`, signal);
+          (e.entries || []).forEach((x) => (x.covers || []).forEach((id) => id > 0 && add(ol(id))));
+        } catch (err) {
+          if (signal && signal.aborted) throw err;
+        }
+      }
+    } catch (err) {
+      if (signal && signal.aborted) throw err;
+      failed++;
+    }
+    try {
+      const q = `intitle:${b.title}` + (norm(b.author) ? ` inauthor:${b.author}` : "");
+      const p = new URLSearchParams({ q, maxResults: "10", printType: "books", fields: "items(volumeInfo/imageLinks)" });
+      const d = await json("https://www.googleapis.com/books/v1/volumes?" + p, signal);
+      (d.items || []).forEach((x) => {
+        const l = (x.volumeInfo || {}).imageLinks;
+        const u = l && (l.thumbnail || l.smallThumbnail);
+        if (u) add(String(u).replace(/^http:/, "https:").replace(/&edge=curl/, ""));
+      });
+    } catch (err) {
+      if (signal && signal.aborted) throw err;
+      failed++;
+    }
+    if (failed === 2 && out.length < 2) throw new Error("cover lookup failed");
+    return out;
+  }
+
   // After a sync picks the newer shelf, keep covers that only the other copy has looked up,
   // so a cover found on one device is not dropped because another device saved later.
   function keepCovers(out, other) {
@@ -81,5 +127,5 @@
     return n;
   }
 
-  window.ShelfCovers = { key, needs, okUrl, find, keepCovers };
+  window.ShelfCovers = { key, needs, okUrl, find, options, keepCovers };
 })();
