@@ -607,6 +607,12 @@ h2 {
   font-weight: 600;
   color: var(--mut);
 }
+/* "display: flex" above would otherwise beat the hidden attribute, so the Pyramid tier field
+   showed on books that are not in the pyramid (Later, Up next...) and picking a tier there did
+   nothing visible. Anything marked hidden stays hidden. */
+[hidden] {
+  display: none !important;
+}
 .fields .wide,
 .edt .wide {
   grid-column: 1/-1;
