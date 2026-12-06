@@ -653,18 +653,11 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     const b = byId(id);
     if (!b) return;
     openId = id;
+    askNo = false;
+    askTier = null;
     $("#dlg").innerHTML =
       `<div class="ov" data-close></div><div class="panel" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="phead">${mini(b)}<div><h2 id="dt">${esc(b.title)}</h2><p class="mut" id="da">${esc(b.author)}${b.year ? " · " + esc(b.year) : ""}</p>${b.es ? `<p>Spanish: <i>${esc(b.es)}</i></p>` : ""}</div><button class="x" data-close aria-label="Close">×</button></div>
-<div class="fields"><label>Status<select id="f-status">${opt(Object.entries(ST), b.status)}</select></label><label id="tierL" ${inPyr(b) ? "" : "hidden"}>Pyramid tier<select id="f-tier">${opt(
-        [
-          [1, TN[1]],
-          [2, TN[2]],
-          [3, TN[3]],
-          [4, TN[4]],
-          [0, TN[0]],
-        ],
-        b.tier ?? 4,
-      )}</select></label><div class="wide rev" id="rev">${revertHtml(b)}</div>
+<div class="fields"><label>Status<select id="f-status">${opt(Object.entries(ST), b.status)}</select></label><label id="tierL">Pyramid tier<select id="f-tier">${tierOpts(b)}</select></label><div class="wide ask" id="ask" role="group" aria-label="Have you read this book?"></div><div class="wide rev" id="rev">${revertHtml(b)}</div>
 <label>My score <output id="so">${b.score ? fmtS(b.score) + " / 10" : "Not rated"}</output><input type="range" id="f-score" min="0" max="10" step="0.5" value="${b.score || 0}"></label><div class="wide log" id="log">${logHtml(b)}</div>
 <label class="wide">Version (the one I use or recommend)<textarea id="f-version" rows="2">${esc(b.version)}</textarea></label><label class="wide">My notes<textarea id="f-notes" rows="3" placeholder="Quotes, takeaways, what I want to apply">${esc(b.notes)}</textarea></label></div>
 <section class="about">${b.summary ? `<p>${esc(b.summary)}</p>` : ""}${b.ideas.length ? `<h3>Key ideas</h3><ul>${b.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${b.why ? `<h3>How it fits my list</h3><p>${esc(b.why)}</p>` : ""}</section>
@@ -672,12 +665,50 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
 <div class="pfoot"><button class="btn danger" id="del">Delete book</button><button class="btn pri" data-close>Done</button></div></div>`;
     $("#dlg .x").focus();
   }
+  // Pyramid tier field. A book outside the pyramid (Later, Up next, Listening for the first time)
+  // shows "Not in the pyramid"; picking a tier or giving it a score asks "Have you read this
+  // book?" in the panel. Yes moves it to Read with that tier; No leaves its status alone.
+  let askNo = false, // answered No while this panel is open: don't ask again for the score
+    askTier = null; // the tier picked while the question is showing
+  function tierOpts(b) {
+    const list = [1, 2, 3, 4, 0].map((t) => [t, TN[t]]);
+    return inPyr(b)
+      ? opt(list, b.tier ?? 4)
+      : `<option value="" selected>Not in the pyramid</option>${opt(list, "")}`;
+  }
+  function refreshTier(b) {
+    $("#f-tier").innerHTML = tierOpts(b);
+    $("#ask").innerHTML = "";
+    askTier = null;
+  }
+  function askRead(b, tier) {
+    askTier = tier;
+    const where = tier == null ? "your pyramid" : `${TN[tier]} in your pyramid`;
+    $("#ask").innerHTML =
+      `<p><b>Have you read this book?</b> Yes puts it in ${esc(where)}; No keeps it in ${esc(ST[b.status])}.</p><div class="row"><button class="btn pri" data-readyes>Yes, I've read it</button><button class="btn" data-readno>No, not yet</button></div>`;
+  }
+  function answerRead(b, yes) {
+    if (yes) {
+      snapStatus(b);
+      b.status = "read";
+      delete b.relisten;
+      b.tier = askTier ?? b.tier ?? 4;
+      $("#f-status").value = "read";
+      refreshTier(b);
+      $("#rev").innerHTML = revertHtml(b);
+      changed();
+      renderMain();
+      toast(`${b.title} is in your pyramid: ${TN[b.tier]}`);
+    } else {
+      askNo = true;
+      refreshTier(b); // puts the tier field back to "Not in the pyramid"
+    }
+  }
   // After an undo, update the open panel in place instead of rebuilding it.
   function patchPanel(b) {
     if (openId !== b.id) return;
     $("#f-status").value = b.status;
-    $("#f-tier").value = b.tier ?? 4;
-    $("#tierL").hidden = !inPyr(b);
+    refreshTier(b);
     $("#rev").innerHTML = revertHtml(b);
     renderLog();
   }
@@ -1040,6 +1071,8 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       setView(d.view);
       window.scrollTo({ top: 0 });
     } else if (d.open) openBook(d.open);
+    else if (("readyes" in d || "readno" in d) && byId(openId))
+      answerRead(byId(openId), "readyes" in d);
     else if (d.quiz) startQuiz(d.quiz);
     else if ("quit" in d) {
       qz = null;
@@ -1269,7 +1302,11 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     if (k === "score") {
       b.score = +t.value;
       $("#so").textContent = b.score ? fmtS(b.score) + " / 10" : "Not rated";
-    } else if (k === "tier") b.tier = +t.value;
+    } else if (k === "tier") {
+      // A book outside the pyramid: ask first, so a tier never sits on a book the pyramid hides
+      if (!inPyr(b)) return askRead(b, +t.value);
+      b.tier = +t.value;
+    }
     else if (k === "cover") {
       const u = t.value.trim();
       if (!u) {
@@ -1296,7 +1333,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       }
       if (b.status === "read" && b.tier == null) b.tier = 4;
       if (b.status === "next") b.order = maxOrder() + 1;
-      $("#tierL").hidden = !inPyr(b);
+      refreshTier(b);
       $("#rev").innerHTML = revertHtml(b);
     } else {
       b[k] = t.value;
@@ -1309,6 +1346,14 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     // the panel on every key: that rebuilt every cover and made the background blink.
     // The page is redrawn when the panel closes (closeDlg), so text edits still show up there.
     if (t.tagName === "SELECT" || t.type === "range") renderMain();
+  });
+
+  // A score given to a book outside the pyramid (once the slider is let go): ask if it was read.
+  // The score is kept either way.
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "f-score" || !openId) return;
+    const b = byId(openId);
+    if (b && b.score && !inPyr(b) && !askNo && !$("#ask").innerHTML) askRead(b, null);
   });
 
   document.addEventListener("keydown", (e) => {

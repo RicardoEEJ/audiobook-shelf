@@ -1303,3 +1303,17 @@ output {
   margin-top: 4px;
   font-weight: 400;
 }
+
+/* "Have you read this book?" in the book panel (rating a book that is not in the pyramid) */
+.fields .ask:empty {
+  display: none;
+}
+.fields .ask {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.fields .ask p {
+  margin: 0 0 10px;
+}
