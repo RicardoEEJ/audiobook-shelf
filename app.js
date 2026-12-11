@@ -179,7 +179,7 @@
   const coverImg = (b) => {
     if (!(b.cover && C && C.okUrl(b.cover))) return "";
     const src = `src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer"`;
-    return `<span class="cimg"><img class="cbg" ${src}><img class="cfg" ${src} onerror="this.parentNode.remove()"></span>`;
+    return `<span class="cimg"><img class="cbg" ${src}><img class="cfg" ${src} onerror="ShelfCoverBad(this)" onload="this.naturalWidth < 20 && ShelfCoverBad(this)"></span>`;
   };
   const mini = (b) =>
     `<div class="mini" data-cov="${b.id}" style="${sty(b)}" aria-hidden="true">${esc(b.title)}${coverImg(b)}</div>`;
@@ -822,9 +822,9 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         if (!b) break;
         const id = b.id,
           k = C.key(b);
-        let url;
+        let r;
         try {
-          url = await C.find({ title: b.title, author: b.author });
+          r = await C.find({ title: b.title, author: b.author, es: b.es, coverSkip: b.coverSkip });
         } catch (e) {
           // offline or the services did not answer: try again later, don't record "no cover"
           clearTimeout(coverRetry);
@@ -833,8 +833,11 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
         }
         const cur = byId(id); // the shelf may have been replaced by a sync meanwhile
         if (!cur || C.key(cur) !== k || !C.needs(cur)) continue;
-        cur.cover = url;
+        cur.cover = r.url;
         cur.coverFor = k;
+        cur.coverAt = Date.now();
+        if (r.partial) cur.coverPart = true;
+        else delete cur.coverPart;
         store();
         window.ShelfSync?.changed();
         showCover(cur);
@@ -844,6 +847,23 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       coverBusy = false;
     }
   }
+  // A cover image that fails to load, or loads as a tiny blank image, takes itself off (the
+  // colored cover shows again). A cover that was found automatically is then looked up again,
+  // skipping that link; a cover you chose yourself is left as it is.
+  window.ShelfCoverBad = (img) => {
+    const box = img.closest("[data-cov]"),
+      src = img.getAttribute("src");
+    img.parentNode.remove();
+    const b = box && byId(box.dataset.cov);
+    if (!b || !C || b.coverFor === "own" || b.cover !== src) return;
+    b.coverSkip = [...(b.coverSkip || []).filter((u) => u !== src), src].slice(-20);
+    b.cover = "";
+    b.coverFor = "";
+    delete b.coverAt;
+    store();
+    window.ShelfSync?.changed();
+    fillCovers();
+  };
   // Put the new cover on every place the book is drawn, without redrawing the page
   // (a redraw would interrupt a drag or the quiz).
   function showCover(b) {
