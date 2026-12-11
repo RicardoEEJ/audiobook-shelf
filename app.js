@@ -685,12 +685,12 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
     askNo = false;
     askTier = null;
     $("#dlg").innerHTML =
-      `<div class="ov" data-close></div><div class="panel" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="phead">${mini(b)}<div><h2 id="dt">${esc(b.title)}</h2><p class="mut" id="da">${esc(b.author)}${b.year ? " · " + esc(b.year) : ""}</p>${b.es ? `<p>Spanish: <i>${esc(b.es)}</i></p>` : ""}<p class="mut small dates" id="dd">${esc(datesHtml(b))}</p></div><button class="x" data-close aria-label="Close">×</button></div>
+      `<div class="ov" data-close></div><div class="panel" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="phead"><button class="pcov" id="pcov" data-pickcover aria-expanded="false" aria-controls="cpick" title="Change cover">${mini(b)}<span class="pcl">Change</span></button><div><h2 id="dt">${esc(b.title)}</h2><p class="mut" id="da">${esc(b.author)}${b.year ? " · " + esc(b.year) : ""}</p>${b.es ? `<p>Spanish: <i>${esc(b.es)}</i></p>` : ""}<p class="mut small dates" id="dd">${esc(datesHtml(b))}</p></div><button class="x" data-close aria-label="Close">×</button></div><div class="cpick" id="cpick" hidden>${pickHtml(b)}</div>
 <div class="fields"><label>Status<select id="f-status">${opt(Object.entries(ST), b.status)}</select></label><label id="tierL">Pyramid tier<select id="f-tier">${tierOpts(b)}</select></label><div class="wide ask" id="ask" role="group" aria-label="Have you read this book?"></div><div class="wide rev" id="rev">${revertHtml(b)}</div>
 <label>My score <output id="so">${b.score ? fmtS(b.score) + " / 10" : "Not rated"}</output><input type="range" id="f-score" min="0" max="10" step="0.5" value="${b.score || 0}"></label><div class="wide log" id="log">${logHtml(b)}</div>
 <label class="wide">Version (the one I use or recommend)<textarea id="f-version" rows="2">${esc(b.version)}</textarea></label><label class="wide">My notes<textarea id="f-notes" rows="3" placeholder="Quotes, takeaways, what I want to apply">${esc(b.notes)}</textarea></label></div>
 <section class="about">${b.summary ? `<p>${esc(b.summary)}</p>` : ""}${b.ideas.length ? `<h3>Key ideas</h3><ul>${b.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${b.why ? `<h3>How it fits my list</h3><p>${esc(b.why)}</p>` : ""}</section>
-<details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Cover image link<input id="f-cover" type="url" value="${esc(b.cover || "")}" placeholder="${b.coverFor && b.coverFor !== "own" ? "No cover found. Paste an image link" : "Looked up when you close this panel, or paste an image link"}"><span class="mut small">Found automatically from the title and author. Paste your own link to replace it, or clear it to look it up again.</span></label><div class="wide cpick" id="cpick">${pickHtml(b)}</div><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
+<details class="edt" ${b.title === "New book" ? "open" : ""}><summary>Edit title, author, summary and ideas</summary><div><label>Title<input id="f-title" value="${esc(b.title)}"></label><label>Author<input id="f-author" value="${esc(b.author)}"></label><label>Year<input id="f-year" value="${esc(b.year)}"></label><label>Spanish title<input id="f-es" value="${esc(b.es)}"></label><label class="wide">Cover image link<input id="f-cover" type="url" value="${esc(b.cover || "")}" placeholder="${b.coverFor && b.coverFor !== "own" ? "No cover found. Paste an image link" : "Looked up when you close this panel, or paste an image link"}"><span class="mut small">Found automatically from the title and author. Paste your own link to replace it, or clear it to look it up again.</span></label><label class="wide">Summary<textarea id="f-summary" rows="3">${esc(b.summary)}</textarea></label><label class="wide">Key ideas (one per line)<textarea id="f-ideas" rows="4">${esc(b.ideas.join("\n"))}</textarea></label><label class="wide">How it fits my list<textarea id="f-why" rows="2">${esc(b.why)}</textarea></label></div></details>
 <div class="pfoot"><button class="btn danger" id="del">Delete book</button><button class="btn pri" data-close>Done</button></div></div>`;
     $("#dlg .x").focus();
   }
@@ -767,6 +767,16 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       b = byId(openId);
     if (el && b) el.innerHTML = pickHtml(b);
   }
+  // Tapping the cover at the top of the book panel shows or hides the picker, and starts
+  // looking for covers right away so the arrows are ready.
+  function togglePicker() {
+    const el = $("#cpick"),
+      btn = $("#pcov");
+    if (!el) return;
+    el.hidden = !el.hidden;
+    btn?.setAttribute("aria-expanded", String(!el.hidden));
+    if (!el.hidden) stepCover(0);
+  }
   async function stepCover(dir) {
     const b = byId(openId);
     if (!b || !C || (pick && pick.busy)) return;
@@ -786,7 +796,7 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       if (openId !== p.id || !cur) return renderPick();
     }
     const n = pick.list.length;
-    if (n && !(n < 2 && pick.i >= 0)) {
+    if (dir && n && !(n < 2 && pick.i >= 0)) {
       pick.i = pick.i < 0 ? (dir > 0 ? 0 : n - 1) : (pick.i + dir + n) % n;
       b.cover = pick.list[pick.i];
       b.coverFor = "own";
@@ -1277,6 +1287,8 @@ ${sec("Due for review", due, true, "Nothing due. Nice.")}${sec("Coming up this w
       renderMain();
     } else if (d.cover) {
       stepCover(+d.cover);
+    } else if ("pickcover" in d) {
+      togglePicker();
     } else if (el.id === "addlisten" || d.rmlisten) {
       const b = byId(openId);
       if (!b) return;
