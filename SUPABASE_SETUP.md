@@ -84,7 +84,7 @@ GitHub Pages updates the site within a minute or two.
 
 ## 6. Create your account, then sign in on each device
 
-1. Open the shelf and click **Sync: sign in** at the bottom of the page.
+1. Open the shelf and click **Sync: sign in** at the top right of the page.
 2. First time only: tap **Create account**, type your email and a password, and tap
    **Create account**. Supabase emails you a confirmation link; open it once (on any device).
 3. On every device (office, home, phone): tap **Sign in** and use the same email and password.

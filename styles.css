@@ -66,6 +66,14 @@ button {
   color: #fff;
   padding-bottom: 0;
 }
+.acct {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+.acct .btn {
+  color: var(--ink);
+}
 .hrow {
   display: flex;
   flex-wrap: wrap;
