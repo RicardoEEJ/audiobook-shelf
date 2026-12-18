@@ -161,7 +161,7 @@
   const LABEL = {
     off: "Sync not set up",
     checking: "Signing you in…",
-    out: "Sync: sign in",
+    out: "Sign in",
     sent: "Sync: check your email",
     syncing: "Syncing…",
     ok: "Synced",
